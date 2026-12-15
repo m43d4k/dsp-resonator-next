@@ -1,0 +1,34 @@
+cmake_minimum_required(VERSION 3.22)
+project(ResonatorNext VERSION 0.1.0 LANGUAGES C CXX)
+
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG e929d107f59a7d14d826236bbe66fcc4ee46fdc8)
+FetchContent_Declare(clap_juce_extensions
+    GIT_REPOSITORY https://github.com/free-audio/clap-juce-extensions.git
+    GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
+FetchContent_MakeAvailable(JUCE clap_juce_extensions)
+
+set(resonate_source references/aquanode-plugins/effects/resonate/src)
+juce_add_plugin(ResonatorNext
+    COMPANY_NAME "Resonator Next"
+    BUNDLE_ID "local.resonator-next.plugin"
+    PLUGIN_MANUFACTURER_CODE RsNx
+    PLUGIN_CODE Rsnx
+    PRODUCT_NAME "Resonator Next"
+    NEEDS_MIDI_INPUT TRUE
+    FORMATS VST3)
+juce_generate_juce_header(ResonatorNext)
+target_sources(ResonatorNext PRIVATE
+    ${resonate_source}/PluginEditor.cpp
+    ${resonate_source}/PluginProcessor.cpp)
+target_compile_features(ResonatorNext PRIVATE cxx_std_17)
+target_compile_definitions(ResonatorNext PUBLIC
+    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_STRICT_REFCOUNTEDPOINTER=1)
+target_link_libraries(ResonatorNext PRIVATE juce::juce_audio_utils juce::juce_dsp)
+
+clap_juce_extensions_plugin(TARGET ResonatorNext
+    CLAP_ID "local.resonator-next.plugin"
+    CLAP_FEATURES audio-effect resonator)
