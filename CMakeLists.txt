@@ -32,3 +32,14 @@ target_link_libraries(ResonatorNext PRIVATE juce::juce_audio_utils juce::juce_ds
 clap_juce_extensions_plugin(TARGET ResonatorNext
     CLAP_ID "local.resonator-next.plugin"
     CLAP_FEATURES audio-effect resonator)
+
+option(RESONATOR_BUILD_TESTS "Build offline DSP regression tests" OFF)
+if(RESONATOR_BUILD_TESTS)
+    enable_testing()
+    add_executable(ResonatorDspTests tests/DspRegression.cpp)
+    target_compile_features(ResonatorDspTests PRIVATE cxx_std_17)
+    target_link_libraries(ResonatorDspTests PRIVATE ResonatorNext)
+    target_include_directories(ResonatorDspTests PRIVATE
+        $<TARGET_PROPERTY:ResonatorNext,INCLUDE_DIRECTORIES>)
+    add_test(NAME DspRegression COMMAND ResonatorDspTests)
+endif()

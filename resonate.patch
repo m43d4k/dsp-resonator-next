@@ -835,3 +835,414 @@ index d8b27bb..8955b9c 100644
 
      // Exactly the height the resonator channel strips need for their
      // Per Res knob row -- no more, so the taller view fits its content the
+diff --git a/effects/resonate/src/CrispEngine.h b/effects/resonate/src/CrispEngine.h
+index 2573985..8fa4f72 100644
+--- a/effects/resonate/src/CrispEngine.h
++++ b/effects/resonate/src/CrispEngine.h
+@@ -44,6 +44,7 @@ struct Resonate
+     int    pitchSemitones = 0;
+     double fineDetune = 0.0;
+     double gain = 0.0;
++    float gainLinear = 1.0f;
+     bool   enabled = true;
+
+     float  lpfState[2] = { 0.0f, 0.0f };
+@@ -144,32 +145,19 @@ public:
+         if (oversampler) oversampler->reset();
+     }
+
+-    // Renders the Crisp wet signal (before master gain / dry-wet) for
+-    // numSamples of input into outBuffer (read it with getOutput()).
+-    void process(const float* const inPtr[2], int numSamples, int nIn, int nOut, const Params& p)
++    void beginBlock(const Params& p)
+     {
+-        const bool osEnabled = p.os2x && oversampler != nullptr;
++        osEnabled = p.os2x && oversampler != nullptr;
+         update(p, osEnabled ? currentSampleRate * 2.0 : currentSampleRate);
+-
+         const float smoothNorm = 1.0f - static_cast<float>(p.smooth / 100.0);
+-        const float smoothCoeff = 0.01f + smoothNorm * 0.4f;
+-
+-        if (outBuffer.getNumSamples() < numSamples)   // host sent a bigger block than announced
+-        {
+-            outBuffer.setSize(2, numSamples, false, true, true);
+-            osInputBuffer.setSize(2, numSamples, false, true, true);
+-        }
+-        outBuffer.clear();
++        smoothCoeff = 0.01f + smoothNorm * 0.4f;
++    }
+
++    void process(const float* const inPtr[2], int numSamples, int nIn, int nOut)
++    {
++        jassert(numSamples <= outBuffer.getNumSamples());
+         if (!osEnabled)
+         {
+-            if (res1Buffer.getNumSamples() < numSamples)
+-            {
+-                res1Buffer.setSize(2, numSamples, false, true, true);
+-                res2to5Buffer.setSize(2, numSamples, false, true, true);
+-                wetBuffer.setSize(2, numSamples, false, true, true);
+-            }
+-            res1Buffer.clear(); res2to5Buffer.clear(); wetBuffer.clear();
+             renderWet(inPtr, numSamples, nIn, nOut, smoothCoeff);
+             for (int ch = 0; ch < nOut; ++ch)
+                 outBuffer.copyFrom(ch, 0, wetBuffer, ch, 0, numSamples);
+@@ -186,14 +174,6 @@ public:
+         auto upBlock = oversampler->processSamplesUp(inBlock);
+         const int osNumSamples = static_cast<int>(upBlock.getNumSamples());
+
+-        if (res1Buffer.getNumSamples() < osNumSamples)
+-        {
+-            res1Buffer.setSize(2, osNumSamples, false, true, true);
+-            res2to5Buffer.setSize(2, osNumSamples, false, true, true);
+-            wetBuffer.setSize(2, osNumSamples, false, true, true);
+-        }
+-        res1Buffer.clear(); res2to5Buffer.clear(); wetBuffer.clear();
+-
+         const float* osInPtr[2] = { upBlock.getChannelPointer(0),
+                                     upBlock.getNumChannels() > 1 ? upBlock.getChannelPointer(1) : nullptr };
+         renderWet(osInPtr, osNumSamples, nIn, nOut, smoothCoeff);
+@@ -210,6 +190,8 @@ public:
+     const float* getOutput(int ch) const { return outBuffer.getReadPointer(juce::jmin(ch, 1)); }
+
+ private:
++    bool osEnabled = false;
++    float smoothCoeff = 0.0f;
+     Resonate resonators[kMaxRes];
+     SVF      inputFilter;
+     double   currentSampleRate = 44100.0;
+@@ -248,6 +230,7 @@ private:
+             r.pitchSemitones = (i == 0) ? 0 : q.pitch;
+             r.fineDetune = q.fine;
+             r.gain = q.gain;
++            r.gainLinear = std::pow(10.0f, static_cast<float>(r.gain) / 20.0f);
+             r.expDecay = p.expDecay;
+             r.updateParameters(processSampleRate, p.decay, p.note, p.color, processingMode, p.constMode,
+                 p.chorus, i, p.lfoRate, p.lfoDepth, p.center,
+@@ -488,7 +471,6 @@ inline float Resonate::processA(float input, int channel)
+         output *= (expEnv[channel] > 0.0f) ? expEnv[channel] / (expEnv[channel] + 0.001f) : 0.0f;
+     }
+
+-    float gainLinear = std::pow(10.0f, static_cast<float>(gain) / 20.0f);
+     return output * gainLinear;
+ }
+
+@@ -550,7 +532,6 @@ inline float Resonate::processB(float input, int channel)
+         output *= (expEnv[channel] > 0.0f) ? expEnv[channel] / (expEnv[channel] + 0.001f) : 0.0f;
+     }
+
+-    float gainLinear = std::pow(10.0f, static_cast<float>(gain) / 20.0f);
+     return output * gainLinear;
+ }
+
+diff --git a/effects/resonate/src/NativeEngine.h b/effects/resonate/src/NativeEngine.h
+index d6f5f49..d167ee6 100644
+--- a/effects/resonate/src/NativeEngine.h
++++ b/effects/resonate/src/NativeEngine.h
+@@ -41,6 +41,7 @@ struct NativeResonate
+     int    pitchSemitones = 0;
+     double fineDetune = 0.0;
+     double gain = 0.0;
++    float gainLinear = 1.0f;
+     bool   enabled = true;
+
+     // Color/damping LPF
+@@ -158,6 +159,8 @@ inline void NativeResonate::updateParameters(
+ {
+     juce::ignoreUnused(resonatorIndex, mode);
+
++    gainLinear = std::pow(10.0f, static_cast<float>(gain) / 20.0f);
++
+     if (!enabled || sampleRate <= 0.0)
+     {
+         feedback = 0.0;
+@@ -260,7 +263,6 @@ inline float NativeResonate::processA(float input, int channel)
+     if (++writeIndex[channel] >= MAX_DELAY_SAMPLES)
+         writeIndex[channel] = 0;
+
+-    float gainLinear = std::pow(10.0f, static_cast<float>(gain) / 20.0f);
+     return output * gainLinear;
+ }
+
+@@ -293,7 +295,6 @@ inline float NativeResonate::processB(float input, int channel)
+     if (++writeIndex[channel] >= MAX_DELAY_SAMPLES)
+         writeIndex[channel] = 0;
+
+-    float gainLinear = std::pow(10.0f, static_cast<float>(gain) / 20.0f);
+     return output * gainLinear;
+ }
+
+diff --git a/effects/resonate/src/PluginProcessor.cpp b/effects/resonate/src/PluginProcessor.cpp
+index e9541ee..0598110 100644
+--- a/effects/resonate/src/PluginProcessor.cpp
++++ b/effects/resonate/src/PluginProcessor.cpp
+@@ -606,143 +606,144 @@ void ResonateAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
+     for (int i = 0; i < MAX_RESONATORS; ++i)
+         midiDisplayNote[i].store(midiEnabled ? heldNote[i] : -1);
+
+-    if (engineIn.getNumSamples() < numSamples)
+-        engineIn.setSize(2, numSamples, false, true, true);
+-    for (int e = 0; e < NUM_ENGINES; ++e)
+-        if (engineOut[e].getNumSamples() < numSamples)
+-            engineOut[e].setSize(2, numSamples, false, true, true);
+-
+-    // ── Render every engine that is selected or still ringing out ───────────
+-    const float* dryIn[2] = { buffer.getReadPointer(0), nIn > 1 ? buffer.getReadPointer(1) : nullptr };
++    // Keep parameter updates and tail decisions on the host block boundary.
++    float peaks[NUM_ENGINES] = {};
+     for (int e = 0; e < NUM_ENGINES; ++e)
+     {
+-        if (!engineActive[e])
+-            continue;
+-
+-        // Input for this engine: the dry signal with the 5 ms hand-over ramp
+-        // (a ringing-out engine gets silence).
+-        const bool feeding = engineInGain[e].isSmoothing() || engineInGain[e].getTargetValue() > 0.0f;
+-        for (int ch = 0; ch < nIn; ++ch)
++        if (!engineActive[e]) continue;
++        const auto params = snapshot(e);
++        switch (e)
+         {
+-            if (!feeding) { engineIn.clear(ch, 0, numSamples); continue; }
+-            engineIn.copyFrom(ch, 0, dryIn[ch], numSamples);
++            case EngineModelled: updateModelBank(modelled, params, currentSampleRate); break;
++            case EngineDark:     updateModelBank(dark, params, currentSampleRate); break;
++            case EngineNative:   updateNative(params, currentSampleRate); break;
++            case EngineCrisp:    crisp.beginBlock(crispParams(params)); break;
+         }
+-        if (feeding && engineInGain[e].isSmoothing())
+-        {
+-            for (int t = 0; t < numSamples; ++t)
+-            {
+-                const float gIn = engineInGain[e].getNextValue();
+-                for (int ch = 0; ch < nIn; ++ch)
+-                    engineIn.setSample(ch, t, engineIn.getSample(ch, t) * gIn);
+-            }
+-        }
+-        else if (!feeding)
+-            engineInGain[e].skip(numSamples);
++    }
+
+-        const float* in[2] = { engineIn.getReadPointer(0), nIn > 1 ? engineIn.getReadPointer(1) : nullptr };
+-        renderEngine(e, in, numSamples, nIn, nOut);
++    const float masterGain = juce::Decibels::decibelsToGain(parameters.getRawParameterValue("gain")->load());
++    const float dryWet = parameters.getRawParameterValue("drywet")->load() / 100.0f;
++    const bool  wetOnly = parameters.getRawParameterValue("wet_only")->load() > 0.5f;
+
+-        // Output fade before switch-off (30 ms below -70 dB, or 300 ms safety fade)
+-        if (engineOutFade[e].isSmoothing() || engineOutFade[e].getTargetValue() < 1.0f)
+-            for (int t = 0; t < numSamples; ++t)
+-            {
+-                const float g = engineOutFade[e].getNextValue();
++    for (int offset = 0; offset < numSamples;)
++    {
++        const int n = juce::jmin(engineIn.getNumSamples(), numSamples - offset);
++        const float* dry[2] = { buffer.getReadPointer(0, offset),
++                                nIn > 1 ? buffer.getReadPointer(1, offset) : nullptr };
++        for (int e = 0; e < NUM_ENGINES; ++e)
++        {
++            if (!engineActive[e]) continue;
++            renderEngine(e, dry, n, nIn, nOut);
++            if (e != sel)
+                 for (int ch = 0; ch < nOut; ++ch)
+-                    engineOut[e].setSample(ch, t, engineOut[e].getSample(ch, t) * g);
+-            }
++                    peaks[e] = juce::jmax(peaks[e], engineOut[e].getMagnitude(ch, 0, n));
++        }
+
+-        // Ring-out bookkeeping for engines that are no longer selected
+-        if (e != sel)
++        float* out[2] = { buffer.getWritePointer(0, offset), nOut > 1 ? buffer.getWritePointer(1, offset) : nullptr };
++        for (int ch = 0; ch < nOut; ++ch)
+         {
+-            float peak = 0.0f;
+-            for (int ch = 0; ch < nOut; ++ch)
+-                peak = juce::jmax(peak, engineOut[e].getMagnitude(ch, 0, numSamples));
+-
+-            silentSamples[e] = (peak < SILENCE_THRESHOLD) ? silentSamples[e] + numSamples : 0;
+-            ringOutSamples[e] += numSamples;
+-
+-            // Start a fade-out (never a hard cut) when the tail has been below
+-            // -70 dB for 100 ms (short fade), or is still ringing after 10 s
+-            // (longer safety fade). Ramp length is set when the fade starts.
+-            const bool fading = engineOutFade[e].getTargetValue() == 0.0f;
+-            if (!fading)
++            for (int t = 0; t < n; ++t)
+             {
+-                if (silentSamples[e] >= static_cast<int>(SILENCE_HOLD_SECONDS * currentSampleRate))
+-                {
+-                    engineOutFade[e].reset(currentSampleRate, SILENCE_FADE_SECONDS);
+-                    engineOutFade[e].setTargetValue(0.0f);
+-                }
+-                else if (ringOutSamples[e] > static_cast<int>(MAX_RINGOUT_SECONDS * currentSampleRate))
+-                {
+-                    engineOutFade[e].reset(currentSampleRate, SAFETY_FADE_SECONDS);
+-                    engineOutFade[e].setTargetValue(0.0f);
+-                }
+-            }
+-
+-            const bool faded = engineOutFade[e].getTargetValue() == 0.0f && !engineOutFade[e].isSmoothing();
+-            if (faded)
+-            {
+-                // Fully faded to silence -> reset and switch the engine off.
+-                // (This block's output, which contains the end of the fade, is
+-                // still summed below and cleared afterwards.)
+-                engineActive[e] = false;
+-                resetEngine(e, false);
+-                engineOutFade[e].setCurrentAndTargetValue(1.0f);
+-                silentSamples[e] = 0;
+-                ringOutSamples[e] = 0;
++                float wet = 0.0f;
++                for (int e = 0; e < NUM_ENGINES; ++e)
++                    if (engineActive[e])
++                        wet += engineOut[e].getSample(ch, t);
++                wet *= masterGain;
++                const float dry = out[ch][t];
++                out[ch][t] = wetOnly ? wet * dryWet : dry * (1.0f - dryWet) + wet * dryWet;
+             }
+         }
++        offset += n;
+     }
+
+-    // ── Sum + master gain + dry/wet ──────────────────────────────────────────
+-    const float masterGain = juce::Decibels::decibelsToGain(parameters.getRawParameterValue("gain")->load());
+-    const float dryWet = parameters.getRawParameterValue("drywet")->load() / 100.0f;
+-    const bool  wetOnly = parameters.getRawParameterValue("wet_only")->load() > 0.5f;
++    // Mix the last samples of a fade before retiring that engine.
++    for (int e = 0; e < NUM_ENGINES; ++e)
++        if (engineActive[e] && e != sel)
++            updateTail(e, peaks[e], numSamples);
++}
++
++void ResonateAudioProcessor::updateTail(int e, float peak, int numSamples)
++{
++    silentSamples[e] = (peak < SILENCE_THRESHOLD) ? silentSamples[e] + numSamples : 0;
++    ringOutSamples[e] += numSamples;
+
+-    float* out[2] = { buffer.getWritePointer(0), nOut > 1 ? buffer.getWritePointer(1) : nullptr };
+-    for (int ch = 0; ch < nOut; ++ch)
++    // Start a fade-out (never a hard cut) when the tail has been below
++    // -70 dB for 100 ms (short fade), or is still ringing after 10 s
++    // (longer safety fade). Ramp length is set when the fade starts.
++    const bool fading = engineOutFade[e].getTargetValue() == 0.0f;
++    if (!fading)
+     {
+-        for (int t = 0; t < numSamples; ++t)
++        if (silentSamples[e] >= static_cast<int>(SILENCE_HOLD_SECONDS * currentSampleRate))
++        {
++            engineOutFade[e].reset(currentSampleRate, SILENCE_FADE_SECONDS);
++            engineOutFade[e].setTargetValue(0.0f);
++        }
++        else if (ringOutSamples[e] > static_cast<int>(MAX_RINGOUT_SECONDS * currentSampleRate))
+         {
+-            float wet = 0.0f;
+-            for (int e = 0; e < NUM_ENGINES; ++e)
+-                wet += engineOut[e].getSample(ch, t);
+-            wet *= masterGain;
+-            const float dry = out[ch][t];
+-            out[ch][t] = wetOnly ? wet * dryWet : dry * (1.0f - dryWet) + wet * dryWet;
++            engineOutFade[e].reset(currentSampleRate, SAFETY_FADE_SECONDS);
++            engineOutFade[e].setTargetValue(0.0f);
+         }
+     }
+-    // Engines that are off contribute nothing (their buffers are not rendered)
+-    for (int e = 0; e < NUM_ENGINES; ++e)
+-        if (!engineActive[e])
+-            engineOut[e].clear();
++
++    const bool faded = engineOutFade[e].getTargetValue() == 0.0f && !engineOutFade[e].isSmoothing();
++    if (faded)
++    {
++        engineActive[e] = false;
++        resetEngine(e);
++        engineOutFade[e].setCurrentAndTargetValue(1.0f);
++        silentSamples[e] = 0;
++        ringOutSamples[e] = 0;
++    }
+ }
+
+-//==============================================================================
+-// Render one engine's wet signal into engineOut[e]
+-void ResonateAudioProcessor::renderEngine(int e, const float* const in[2], int n, int nIn, int nOut)
++void ResonateAudioProcessor::renderEngine(int e, const float* const dry[2], int n, int nIn, int nOut)
+ {
++    const float* in[2] = { dry[0], dry[1] };
++    auto& gain = engineInGain[e];
++    if (gain.isSmoothing() || gain.getTargetValue() == 0.0f)
++    {
++        for (int ch = 0; ch < nIn; ++ch)
++            in[ch] = engineIn.getWritePointer(ch);
++        if (gain.isSmoothing())
++        {
++            for (int t = 0; t < n; ++t)
++            {
++                const float level = gain.getNextValue();
++                for (int ch = 0; ch < nIn; ++ch)
++                    engineIn.setSample(ch, t, dry[ch][t] * level);
++            }
++        }
++        else
++            engineIn.clear(0, n);
++    }
++
+     float* oL = engineOut[e].getWritePointer(0);
+     float* oR = nOut > 1 ? engineOut[e].getWritePointer(1) : nullptr;
+     switch (e)
+     {
+-        case EngineModelled: updateModelBank(modelled, snapshot(e), currentSampleRate);
+-                             renderModelBank(modelled, in, n, nIn, nOut, oL, oR); break;
+-        case EngineDark:     updateModelBank(dark, snapshot(e), currentSampleRate);
+-                             renderModelBank(dark, in, n, nIn, nOut, oL, oR); break;
+-        case EngineNative:   updateNative(snapshot(e), currentSampleRate);
+-                             renderNative(in, n, nIn, nOut, oL, oR); break;
++        case EngineModelled: renderModelBank(modelled, in, n, nIn, nOut, oL, oR); break;
++        case EngineDark: renderModelBank(dark, in, n, nIn, nOut, oL, oR); break;
++        case EngineNative: renderNative(in, n, nIn, nOut, oL, oR); break;
+         case EngineCrisp:
+         default:
+-            crisp.process(in, n, nIn, nOut, crispParams(snapshot(e)));
++            crisp.process(in, n, nIn, nOut);
+             for (int ch = 0; ch < nOut; ++ch)
+                 engineOut[e].copyFrom(ch, 0, crisp.getOutput(ch), n);
+             break;
+     }
++
++    // Output fade before switch-off (30 ms below -70 dB, or 300 ms safety fade)
++    if (engineOutFade[e].isSmoothing() || engineOutFade[e].getTargetValue() < 1.0f)
++        for (int t = 0; t < n; ++t)
++        {
++            const float g = engineOutFade[e].getNextValue();
++            for (int ch = 0; ch < nOut; ++ch)
++                engineOut[e].setSample(ch, t, engineOut[e].getSample(ch, t) * g);
++        }
+ }
+
+ // Clear an engine's state so it starts silent next time it is selected
+-void ResonateAudioProcessor::resetEngine(int e, bool clearOutput)
++void ResonateAudioProcessor::resetEngine(int e)
+ {
+     switch (e)
+     {
+@@ -763,8 +764,6 @@ void ResonateAudioProcessor::resetEngine(int e, bool clearOutput)
+             crisp.reset();
+             break;
+     }
+-    if (clearOutput)
+-        engineOut[e].clear();
+ }
+
+ //==============================================================================
+diff --git a/effects/resonate/src/PluginProcessor.h b/effects/resonate/src/PluginProcessor.h
+index ce9e62c..1831521 100644
+--- a/effects/resonate/src/PluginProcessor.h
++++ b/effects/resonate/src/PluginProcessor.h
+@@ -205,7 +205,8 @@ private:
+     static constexpr double SILENCE_FADE_SECONDS   = 0.03;   // fade before switch-off below -70 dB
+     static constexpr float  SILENCE_THRESHOLD      = 3.1623e-4f;   // -70 dBFS
+
+-    void resetEngine(int engine, bool clearOutput = true);
++    void resetEngine(int engine);
++    void updateTail(int engine, float peak, int numSamples);
+     void renderEngine(int engine, const float* const in[2], int n, int nIn, int nOut);
+
+     //==========================================================================
