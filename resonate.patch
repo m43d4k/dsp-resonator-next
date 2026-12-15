@@ -1,5 +1,597 @@
+diff --git a/effects/resonate/src/PluginEditor.cpp b/effects/resonate/src/PluginEditor.cpp
+index 47cd255..209a54f 100644
+--- a/effects/resonate/src/PluginEditor.cpp
++++ b/effects/resonate/src/PluginEditor.cpp
+@@ -24,7 +24,15 @@
+ static void setControlActive(juce::Component& c, bool active)
+ {
+     c.setEnabled(active);
+-    c.setAlpha(active ? 1.0f : 0.38f);
++    c.setAlpha(active ? 1.0f : 0.55f);
++}
++
++static void configureToggleButton(juce::TextButton& button, const juce::String& label)
++{
++    button.setButtonText(label);
++    button.setClickingTogglesState(true);
++    button.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff8de0ce));
++    button.setColour(juce::TextButton::textColourOnId, juce::Colour(0xff20252d));
+ }
+
+ //==============================================================================
+@@ -34,10 +42,11 @@ ResonateChannel::ResonateChannel(ResonateAudioProcessor& proc, int index)
+     : resonatorIndex(index), processor(proc)
+ {
+     numberLabel.setText(getRomanNumeral(index + 1), juce::dontSendNotification);
+-    numberLabel.setColour(juce::Label::textColourId, juce::Colours::black);
+     addAndMakeVisible(numberLabel);
+
+-    enableButton.setButtonText("On");
++    configureToggleButton(enableButton, juce::String::charToString(0x23fb));
++    enableButton.setTitle("Enable resonator " + numberLabel.getText());
++    enableButton.setTooltip(enableButton.getTitle());
+     addAndMakeVisible(enableButton);
+
+     addAndMakeVisible(midiDisplay);
+@@ -86,7 +95,7 @@ ResonateChannel::ResonateChannel(ResonateAudioProcessor& proc, int index)
+     perResColorKnob.addListener(this);
+
+     addChildComponent(perResConstButton);
+-    perResConstButton.setButtonText("Const");
++    configureToggleButton(perResConstButton, "Const");
+
+     // Pan: -100 hard left, 0 centre, +100 hard right
+     addChildComponent(perResPanKnob);
+@@ -187,9 +196,9 @@ juce::String ResonateChannel::getRomanNumeral(int num)
+
+ void ResonateChannel::paint(juce::Graphics& g)
+ {
+-    g.setColour(juce::Colour(0xffc8d0d8));
++    g.setColour(juce::Colour(0xff20252d));
+     g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
+-    g.setColour(juce::Colour(0xffa0a8b0));
++    g.setColour(juce::Colour(0xff353e49));
+     g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 4.0f, 1.0f);
+ }
+
+@@ -208,8 +217,8 @@ void ResonateChannel::resized()
+     auto topSection = bounds.removeFromTop(22);
+     numberLabel.setBounds(topSection.removeFromLeft(35));
+     topSection.removeFromLeft(2);
+-    enableButton.setBounds(topSection.removeFromLeft(50));
+-    bounds.removeFromTop(spacing);
++    enableButton.setBounds(topSection.removeFromLeft(30));
++    bounds.removeFromTop(38);
+
+     // Note / Pitch block
+     if (resonatorIndex == 0)
+@@ -245,7 +254,7 @@ void ResonateChannel::resized()
+         perResDecayLabel.setBounds(bounds.removeFromTop(labelH));
+         perResDecayKnob.setBounds(bounds.removeFromTop(prKnobSize));
+         bounds.removeFromTop(prSpacing);
+-        perResConstButton.setBounds(bounds.removeFromTop(BUTTON_H));
++        perResConstButton.setBounds(bounds.removeFromTop(BUTTON_H).reduced(4, 0));
+         bounds.removeFromTop(prSpacing);
+         perResColorLabel.setBounds(bounds.removeFromTop(labelH));
+         perResColorKnob.setBounds(bounds.removeFromTop(prKnobSize));
+@@ -258,81 +267,253 @@ void ResonateChannel::resized()
+ //==============================================================================
+ // Main Editor
+
++void ResonateAudioProcessorEditor::DarkLookAndFeel::drawButtonText(
++    juce::Graphics& g, juce::TextButton& button, bool, bool)
++{
++    const auto colourId = button.getToggleState() ? juce::TextButton::textColourOnId
++                                                  : juce::TextButton::textColourOffId;
++    g.setColour(button.findColour(colourId).withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f));
++    g.setFont(13.0f);
++    g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(3, 1),
++                     juce::Justification::centred, 1);
++}
++
++void ResonateAudioProcessorEditor::DarkLookAndFeel::drawButtonBackground(
++    juce::Graphics& g, juce::Button& button, const juce::Colour& background,
++    bool highlighted, bool pressed)
++{
++    const auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
++    g.setColour(background.withMultipliedAlpha(button.isEnabled() ? 1.0f : 0.5f)
++        .contrasting(pressed ? 0.16f : highlighted ? 0.06f : 0.0f));
++    g.fillRoundedRectangle(bounds, 1.5f);
++    g.setColour(button.findColour(button.hasKeyboardFocus(false) ? juce::Slider::thumbColourId
++                                                                 : juce::ComboBox::outlineColourId));
++    g.drawRoundedRectangle(bounds, 1.5f, 1.0f);
++}
++
++void ResonateAudioProcessorEditor::DarkLookAndFeel::drawComboBox(
++    juce::Graphics& g, int width, int height, bool, int, int, int, int, juce::ComboBox& box)
++{
++    const juce::Rectangle<float> bounds(0.5f, 0.5f, static_cast<float>(width) - 1.0f,
++                                       static_cast<float>(height) - 1.0f);
++    g.setColour(box.findColour(juce::ComboBox::backgroundColourId));
++    g.fillRoundedRectangle(bounds, 1.5f);
++    g.setColour(box.findColour(box.hasKeyboardFocus(false) ? juce::Slider::thumbColourId
++                                                           : juce::ComboBox::outlineColourId));
++    g.drawRoundedRectangle(bounds, 1.5f, 1.0f);
++
++    const auto x = bounds.getRight() - 10.0f;
++    const auto y = bounds.getCentreY();
++    juce::Path arrow;
++    arrow.startNewSubPath(x - 4.0f, y - 2.0f);
++    arrow.lineTo(x, y + 2.0f);
++    arrow.lineTo(x + 4.0f, y - 2.0f);
++    g.setColour(box.findColour(juce::ComboBox::textColourId)
++        .withMultipliedAlpha(box.isEnabled() ? 1.0f : 0.5f));
++    g.strokePath(arrow, juce::PathStrokeType(1.25f));
++}
++
++void ResonateAudioProcessorEditor::DarkLookAndFeel::positionComboBoxText(
++    juce::ComboBox& box, juce::Label& label)
++{
++    label.setBounds(3, 1, box.getWidth() - 21, box.getHeight() - 2);
++    label.setFont(getComboBoxFont(box).withHeight(13.0f));
++}
++
++juce::Label* ResonateAudioProcessorEditor::DarkLookAndFeel::createSliderTextBox(juce::Slider& slider)
++{
++    auto* label = juce::LookAndFeel_V4::createSliderTextBox(slider);
++    const auto transparent = juce::Colours::transparentBlack;
++    label->setColour(juce::Label::backgroundColourId, transparent);
++    label->setColour(juce::Label::outlineColourId, transparent);
++    label->setColour(juce::Label::outlineWhenEditingColourId, transparent);
++    label->setColour(juce::TextEditor::outlineColourId, transparent);
++    label->setColour(juce::TextEditor::focusedOutlineColourId, transparent);
++    return label;
++}
++
++void ResonateAudioProcessorEditor::DarkLookAndFeel::drawRotarySlider(
++    juce::Graphics& g, int x, int y, int width, int height, float position,
++    float startAngle, float endAngle, juce::Slider& slider)
++{
++    const juce::Rectangle<float> bounds(static_cast<float>(x), static_cast<float>(y),
++        static_cast<float>(width), static_cast<float>(height));
++    const auto radius = juce::jmin(juce::jmin(bounds.getWidth(), bounds.getHeight() + 14.0f) * 0.29f,
++        (bounds.getHeight() - 5.0f) * 0.5f);
++    if (radius <= 0.0f)
++        return;
++
++    const auto centre = juce::Point<float>(bounds.getCentreX(), bounds.getBottom() - radius - 2.0f);
++
++    const auto angle = startAngle + position * (endAngle - startAngle);
++    const juce::PathStrokeType stroke(1.5f);
++    juce::Path track;
++    track.addCentredArc(centre.x, centre.y, radius, radius, 0.0f, startAngle, endAngle, true);
++    g.setColour(slider.findColour(juce::Slider::rotarySliderOutlineColourId));
++    g.strokePath(track, stroke);
++
++    g.setColour(slider.findColour(juce::Slider::rotarySliderFillColourId));
++    if (position > 0.0f)
++    {
++        juce::Path value;
++        value.addCentredArc(centre.x, centre.y, radius, radius, 0.0f, startAngle, angle, true);
++        g.strokePath(value, stroke);
++    }
++
++    const auto innerRadius = juce::jmax(0.0f, radius - 5.0f);
++    g.drawLine({ centre.getPointOnCircumference(innerRadius, angle),
++                 centre.getPointOnCircumference(radius, angle) }, 1.5f);
++}
++
++ResonateAudioProcessorEditor::FilterTypeButton::FilterTypeButton(const juce::String& name, int type)
++    : juce::Button(name), filterType(type)
++{
++    setTooltip(name);
++}
++
++void ResonateAudioProcessorEditor::FilterTypeButton::paintButton(
++    juce::Graphics& g, bool highlighted, bool pressed)
++{
++    const auto bounds = getLocalBounds().toFloat().reduced(0.5f);
++    const auto accent = findColour(juce::Slider::rotarySliderFillColourId);
++    const auto selected = getToggleState();
++    const auto background = findColour(juce::TextButton::buttonColourId);
++
++    g.setColour(selected ? accent : background.brighter(pressed || highlighted ? 0.18f : 0.0f));
++    g.fillRoundedRectangle(bounds, 1.5f);
++    g.setColour(selected || hasKeyboardFocus(false) ? accent
++                                                    : findColour(juce::ComboBox::outlineColourId));
++    g.drawRoundedRectangle(bounds, 1.5f, 1.0f);
++
++    juce::Path curve;
++    switch (filterType)
++    {
++        case 0:
++            curve.startNewSubPath(0.0f, 1.0f);
++            curve.lineTo(13.0f, 1.0f);
++            curve.quadraticTo(17.0f, 1.0f, 18.0f, 9.0f);
++            break;
++        case 1:
++            curve.startNewSubPath(0.0f, 9.0f);
++            curve.quadraticTo(1.0f, 1.0f, 5.0f, 1.0f);
++            curve.lineTo(18.0f, 1.0f);
++            break;
++        case 2:
++            curve.startNewSubPath(0.0f, 9.0f);
++            curve.quadraticTo(1.0f, 1.0f, 5.0f, 1.0f);
++            curve.lineTo(13.0f, 1.0f);
++            curve.quadraticTo(17.0f, 1.0f, 18.0f, 9.0f);
++            break;
++        case 3:
++            curve.startNewSubPath(0.0f, 1.0f);
++            curve.lineTo(3.0f, 1.0f);
++            curve.cubicTo(7.0f, 1.0f, 7.0f, 9.0f, 9.0f, 9.0f);
++            curve.cubicTo(11.0f, 9.0f, 11.0f, 1.0f, 15.0f, 1.0f);
++            curve.lineTo(18.0f, 1.0f);
++            break;
++    }
++
++    curve.applyTransform(juce::AffineTransform::translation(bounds.getCentreX() - 9.0f,
++                                                             bounds.getCentreY() - 5.0f));
++    g.setColour(selected ? findColour(juce::TextButton::buttonColourId)
++                         : findColour(juce::TextButton::textColourOffId));
++    g.strokePath(curve, juce::PathStrokeType(1.25f));
++}
++
+ ResonateAudioProcessorEditor::ResonateAudioProcessorEditor(ResonateAudioProcessor& p)
+     : AudioProcessorEditor(&p), audioProcessor(p)
+ {
+     // ── Color scheme ─────────────────────────────────────────────────────────
+-    juce::Colour cyan = juce::Colour(0xff00d4ff);
+-    juce::Colour darkGray = juce::Colour(0xff505860);
+-    juce::Colour yellow = juce::Colour(0xffffff00);
+-
+-    getLookAndFeel().setColour(juce::Slider::thumbColourId, cyan);
+-    getLookAndFeel().setColour(juce::Slider::rotarySliderFillColourId, cyan);
+-    getLookAndFeel().setColour(juce::Slider::rotarySliderOutlineColourId, darkGray);
+-    getLookAndFeel().setColour(juce::Slider::textBoxTextColourId, juce::Colours::black);
+-    getLookAndFeel().setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::grey);
+-    getLookAndFeel().setColour(juce::ToggleButton::tickColourId, cyan);
+-    getLookAndFeel().setColour(juce::ToggleButton::tickDisabledColourId, juce::Colour(0xff808080));
+-    getLookAndFeel().setColour(juce::ToggleButton::textColourId, juce::Colours::black);
+-    getLookAndFeel().setColour(juce::Label::textColourId, juce::Colours::black);
+-    getLookAndFeel().setColour(juce::ComboBox::backgroundColourId, yellow);
+-    getLookAndFeel().setColour(juce::ComboBox::outlineColourId, darkGray);
+-    getLookAndFeel().setColour(juce::ComboBox::textColourId, juce::Colours::black);
++    const juce::Colour accent(0xff8de0ce);
++    const juce::Colour text(0xffe3e9ef);
++    const juce::Colour field(0xff282f38);
++    const juce::Colour border(0xff4b5867);
++
++    darkLookAndFeel.setColour(juce::Label::textColourId, text);
++    darkLookAndFeel.setColour(juce::Slider::thumbColourId, accent);
++    darkLookAndFeel.setColour(juce::Slider::rotarySliderFillColourId, accent);
++    darkLookAndFeel.setColour(juce::Slider::rotarySliderOutlineColourId, border);
++    darkLookAndFeel.setColour(juce::Slider::textBoxTextColourId, text);
++    darkLookAndFeel.setColour(juce::Slider::textBoxBackgroundColourId, field);
++    darkLookAndFeel.setColour(juce::ToggleButton::tickColourId, accent);
++    darkLookAndFeel.setColour(juce::ToggleButton::textColourId, text);
++    darkLookAndFeel.setColour(juce::ComboBox::backgroundColourId, field);
++    darkLookAndFeel.setColour(juce::ComboBox::outlineColourId, border);
++    darkLookAndFeel.setColour(juce::ComboBox::textColourId, text);
++    darkLookAndFeel.setColour(juce::PopupMenu::backgroundColourId, field);
++    darkLookAndFeel.setColour(juce::PopupMenu::textColourId, text);
++    darkLookAndFeel.setColour(juce::PopupMenu::highlightedBackgroundColourId, accent);
++    darkLookAndFeel.setColour(juce::PopupMenu::highlightedTextColourId, juce::Colour(0xff12161b));
++    darkLookAndFeel.setColour(juce::TextButton::buttonColourId, field);
++    darkLookAndFeel.setColour(juce::TextButton::textColourOffId, text);
++    setLookAndFeel(&darkLookAndFeel);
+
+     // Everything goes inside the scaled content component
+     addAndMakeVisible(content);
+     content.setInterceptsMouseClicks(false, true);
+-    content.addAndMakeVisible(branding);
++
++    const auto configureModeButton = [](juce::TextButton& button, juce::String firstText, juce::String secondText)
++    {
++        button.setClickingTogglesState(true);
++        button.setColour(juce::TextButton::buttonOnColourId,
++            button.findColour(juce::TextButton::buttonColourId));
++        button.setColour(juce::TextButton::textColourOnId,
++            button.findColour(juce::TextButton::textColourOffId));
++        button.onStateChange = [&button, firstText, secondText]
++        {
++            button.setButtonText(button.getToggleState() ? secondText : firstText);
++        };
++        button.onStateChange();
++    };
+
+     // ── Column 1: Filter + Smooth + MIDI ──────────────────────────────────────
+-    content.addAndMakeVisible(filterOnSelector);
++    content.addAndMakeVisible(filterOnButton);
+     content.addAndMakeVisible(filterLabel);
+-    filterOnSelector.addItem("Off", 1);
+-    filterOnSelector.addItem("On", 2);
++    configureModeButton(filterOnButton, "Off", "On");
++    filterOnButton.setColour(juce::TextButton::buttonOnColourId, accent);
++    filterOnButton.setColour(juce::TextButton::textColourOnId, field);
+     content.addAndMakeVisible(filterFreqKnob);
+     content.addAndMakeVisible(freqLabel);
+     filterFreqKnob.setRange(20.0, 20000.0, 1.0);
+     filterFreqKnob.addListener(this);
+-    content.addAndMakeVisible(filterTypeSelector);
+-    filterTypeSelector.addItem("Lowpass", 1);
+-    filterTypeSelector.addItem("Highpass", 2);
+-    filterTypeSelector.addItem("Bandpass", 3);
+-    filterTypeSelector.addItem("Notch", 4);
+-    content.addAndMakeVisible(filterTypeLabel);
+-
+-    midiEnableButton.setButtonText("MIDI In");
++    for (int i = 0; i < 4; ++i)
++    {
++        content.addAndMakeVisible(filterTypeButtons[i]);
++        filterTypeButtons[i].onClick = [this, i]
++        {
++            filterTypeAttachment->setValueAsCompleteGesture(static_cast<float>(i));
++        };
++    }
++
++    configureToggleButton(midiEnableButton, "MIDI In");
+     content.addAndMakeVisible(midiEnableButton);
+
+-    // Engine selector, under the branding: Modelled (default) / Native / Crisp / Dark
++    // Engine selector: Modelled (default) / Native / Crisp / Dark
+     content.addAndMakeVisible(engineSelector);
+     content.addAndMakeVisible(engineLabel);
+     engineSelector.addItem("Modelled", 1);
+     engineSelector.addItem("Native", 2);
+
+-    // ── Column 2: Res Mode / Shape Mode / Color / Decay / Const / Presets ──
+-    content.addAndMakeVisible(modeSelector);
++    // ── Column 2: Shape Mode / Res Mode / Color / Decay / Const ──
++    content.addAndMakeVisible(shapeModeButton);
+     content.addAndMakeVisible(modeLabel);
+-    modeSelector.addItem("Full", 1);
+-    modeSelector.addItem("Odd", 2);
++    configureModeButton(shapeModeButton, "Full", "Odd");
+
+     content.addAndMakeVisible(colorKnob);
+     content.addAndMakeVisible(colorLabel);
+     colorKnob.setRange(0.0, 100.0, 0.1);
+     colorKnob.addListener(this);
+
+-    // Replaces the old Per Res toggle button with a yellow combobox,
+-    // matching the Filter/Mode/Type style: Global=id1 -> false, Individual=id2 -> true
+-    content.addAndMakeVisible(perResSelector);
++    content.addAndMakeVisible(perResModeButton);
+     content.addAndMakeVisible(perResLabel);
+-    perResSelector.addItem("Global", 1);
+-    perResSelector.addItem("Individual", 2);
++    configureModeButton(perResModeButton, "Global", "Individual");
+
+     content.addAndMakeVisible(decayKnob);
+     content.addAndMakeVisible(decayLabel);
+     decayKnob.setRange(0.0, 100.0, 0.1);
+     decayKnob.addListener(this);
+
+-    constButton.setButtonText("Const");
++    configureToggleButton(constButton, "Const");
+     content.addAndMakeVisible(constButton);
+
+     // Preset save / load
+@@ -367,7 +548,7 @@ ResonateAudioProcessorEditor::ResonateAudioProcessorEditor(ResonateAudioProcesso
+     dryWetKnob.setRange(0.0, 100.0, 0.1);
+     dryWetKnob.setTextValueSuffix(" %");
+     dryWetKnob.addListener(this);
+-    wetOnlyButton.setButtonText("Wet Only");
++    configureToggleButton(wetOnlyButton, "Wet Only");
+     content.addAndMakeVisible(wetOnlyButton);
+
+     // ── Crisp-only controls (beta layout) ─────────────────────────────────────
+@@ -400,10 +581,6 @@ ResonateAudioProcessorEditor::ResonateAudioProcessorEditor(ResonateAudioProcesso
+     wetOnlyAttachment    = std::make_unique<BA>(params, "wet_only", wetOnlyButton);
+     midiEnableAttachment = std::make_unique<BA>(params, "midi_enabled", midiEnableButton);
+
+-    perResSelector.onChange = [this]()
+-        {
+-            applyPerResMode(perResSelector.getSelectedId() == 2);
+-        };
+     engineSelector.onChange = [this]()
+         {
+             const int e = engineSelector.getSelectedId() - 1;
+@@ -430,6 +607,7 @@ ResonateAudioProcessorEditor::~ResonateAudioProcessorEditor()
+ {
+     stopTimer();
+     setConstrainer(nullptr);
++    setLookAndFeel(nullptr);
+ }
+
+ //==============================================================================
+@@ -465,15 +643,21 @@ void ResonateAudioProcessorEditor::bindEngine(int engine)
+     lfoDepthAttachment.reset(); expDecayAttachment.reset(); centerAttachment.reset();
+     oversample2xAttachment.reset();
+
+-    filterAttachment     = std::make_unique<CA>(params, p + "filter_enabled", filterOnSelector);
++    filterAttachment     = std::make_unique<BA>(params, p + "filter_enabled", filterOnButton);
+     filterFreqAttachment = std::make_unique<SA>(params, p + "filter_freq", filterFreqKnob);
+-    filterTypeAttachment = std::make_unique<CA>(params, p + "filter_type", filterTypeSelector);
+-    modeAttachment       = std::make_unique<CA>(params, p + "mode", modeSelector);
++    filterTypeAttachment = std::make_unique<juce::ParameterAttachment>(
++        *params.getParameter(p + "filter_type"), [this](float value)
++        {
++            for (int i = 0; i < 4; ++i)
++                filterTypeButtons[i].setToggleState(i == juce::roundToInt(value), juce::dontSendNotification);
++        });
++    filterTypeAttachment->sendInitialUpdate();
++    modeAttachment       = std::make_unique<BA>(params, p + "mode", shapeModeButton);
+     decayAttachment      = std::make_unique<SA>(params, p + "decay", decayKnob);
+     constAttachment      = std::make_unique<BA>(params, p + "const_mode", constButton);
+     colorAttachment      = std::make_unique<SA>(params, p + "color", colorKnob);
+     widthAttachment      = std::make_unique<SA>(params, p + "width", widthKnob);
+-    perResAttachment     = std::make_unique<CA>(params, p + "per_res_mode", perResSelector);
++    perResAttachment     = std::make_unique<BA>(params, p + "per_res_mode", perResModeButton);
+
+     const bool crisp = isCrisp();
+     if (crisp)
+@@ -602,11 +786,6 @@ void ResonateAudioProcessorEditor::timerCallback()
+     if (engineNow != currentEngine)
+         bindEngine(engineNow);
+
+-    // Sync mode combo
+-    int modeIndex = static_cast<int>(
+-        audioProcessor.getParameters().getRawParameterValue(enginePrefix() + "mode")->load());
+-    modeSelector.setSelectedId(modeIndex + 1, juce::dontSendNotification);
+-
+     // Sync per-res mode (host automation, preset load, undo, ...)
+     bool perResNow = audioProcessor.getParameters()
+         .getRawParameterValue(enginePrefix() + "per_res_mode")->load() > 0.5f;
+@@ -628,8 +807,8 @@ void ResonateAudioProcessorEditor::sliderValueChanged(juce::Slider*) {}
+ void ResonateAudioProcessorEditor::paint(juce::Graphics& g)
+ {
+     juce::ColourGradient bgGradient(
+-        juce::Colour(0xffe0e8f0), 0.0f, 0.0f,
+-        juce::Colour(0xffc8d0d8), 0.0f, static_cast<float>(getHeight()), false);
++        juce::Colour(0xff181c22), 0.0f, 0.0f,
++        juce::Colour(0xff12161b), 0.0f, static_cast<float>(getHeight()), false);
+     g.setGradientFill(bgGradient);
+     g.fillAll();
+ }
+@@ -654,66 +833,80 @@ void ResonateAudioProcessorEditor::resized()
+ }
+
+ //==============================================================================
+-// Laid out in LOGICAL coordinates -- unchanged pixel maths, only scaled.
++// Layout uses logical coordinates before applying the user scale.
+ void ResonateAudioProcessorEditor::layoutContent()
+ {
+-    auto bounds = content.getLocalBounds().reduced(10);
+-    int knobSize = 90;
++    const int windowInset = 8;
++    const int leftColumnGap = 18;
++    const int leftColumnWidth = 84;
++    const int resonatorInset = 3;
++    auto bounds = content.getLocalBounds().reduced(windowInset);
++    int knobSize = 58;
+     int labelH = 14;
+-    int spacing = 8;
++    int spacing = 6;
++    const int controlLabelGap = 3;
+     const bool crisp = isCrisp();
+
+-    // ── Column 1: Filter -> (Smooth) -> MIDI -> Branding -> Engine ───────────
++    // ── Column 1: Filter -> (Smooth) -> MIDI -> Engine -> Preset ───────────
+     //    (beta layout; Smooth only exists in Crisp)
+-    auto col1 = bounds.removeFromLeft(100);
++    bounds.removeFromLeft(leftColumnGap - windowInset);
++    auto col1 = bounds.removeFromLeft(leftColumnWidth).withTrimmedTop(6);
+     filterLabel.setBounds(col1.removeFromTop(labelH));
+-    filterOnSelector.setBounds(col1.removeFromTop(24));
+-    col1.removeFromTop(spacing);
+-    filterTypeLabel.setBounds(col1.removeFromTop(labelH));
+-    filterTypeSelector.setBounds(col1.removeFromTop(24));
++    col1.removeFromTop(controlLabelGap);
++    filterOnButton.setBounds(col1.removeFromTop(19));
+     col1.removeFromTop(spacing);
+-    freqLabel.setBounds(col1.removeFromTop(labelH));
+-    filterFreqKnob.setBounds(col1.removeFromTop(knobSize));
++    auto filterRow = col1.removeFromTop(86);
++    auto typeColumn = filterRow.removeFromLeft(26);
++    for (auto& button : filterTypeButtons)
++    {
++        button.setBounds(typeColumn.removeFromTop(20).withSizeKeepingCentre(26, 17));
++        typeColumn.removeFromTop(2);
++    }
++    filterRow.removeFromLeft(4);
++    freqLabel.setBounds(filterRow.removeFromTop(labelH).translated(3, 8));
++    filterFreqKnob.setBounds(filterRow.removeFromTop(knobSize).translated(3, 8));
+     col1.removeFromTop(spacing);
+     if (crisp)
+     {
+         smoothLabel.setBounds(col1.removeFromTop(labelH));
+         smoothKnob.setBounds(col1.removeFromTop(knobSize));
+-        col1.removeFromTop(spacing);
+     }
+-    midiEnableButton.setBounds(col1.removeFromTop(24));
+-    col1.removeFromTop(spacing);
+-    auto brandingArea = col1.removeFromTop(44);
+-    branding.setBounds(brandingArea.withSizeKeepingCentre(80, 40));
+-    col1.removeFromTop(4);
++    col1.removeFromTop(16);
++    midiEnableButton.setBounds(col1.removeFromTop(19));
++    col1.removeFromTop(22);
+     engineLabel.setBounds(col1.removeFromTop(labelH));
+-    engineSelector.setBounds(col1.removeFromTop(24));
+-    bounds.removeFromLeft(spacing);
++    col1.removeFromTop(controlLabelGap);
++    engineSelector.setBounds(col1.removeFromTop(19));
++    auto presetArea = col1.removeFromBottom(labelH + controlLabelGap + 19);
++    presetLabel.setBounds(presetArea.removeFromTop(labelH));
++    presetArea.removeFromTop(controlLabelGap);
++    {
++        auto presetRow = presetArea;
++        savePresetButton.setBounds(presetRow.removeFromLeft(40));
++        presetRow.removeFromLeft(4);
++        loadPresetButton.setBounds(presetRow.removeFromLeft(40));
++    }
++    bounds.removeFromLeft(leftColumnGap);
+
+-    // ── Column 2: Res Mode / Shape Mode / Color / Decay / Const / Presets ────
+-    auto col2 = bounds.removeFromLeft(100);
+-    perResLabel.setBounds(col2.removeFromTop(labelH));
+-    perResSelector.setBounds(col2.removeFromTop(24));
+-    col2.removeFromTop(spacing);
++    // ── Column 2: Shape Mode / Res Mode / Color / Decay / Const ────
++    auto col2 = bounds.removeFromLeft(leftColumnWidth).withTrimmedTop(6);
+     modeLabel.setBounds(col2.removeFromTop(labelH));
+-    modeSelector.setBounds(col2.removeFromTop(24));
+-    col2.removeFromTop(spacing);
++    col2.removeFromTop(controlLabelGap);
++    shapeModeButton.setBounds(col2.removeFromTop(19));
++    col2.removeFromTop(22);
++    perResLabel.setBounds(col2.removeFromTop(labelH));
++    col2.removeFromTop(controlLabelGap);
++    perResModeButton.setBounds(col2.removeFromTop(19));
++    col2.removeFromTop(22);
+     colorLabel.setBounds(col2.removeFromTop(labelH));
+     colorKnob.setBounds(col2.removeFromTop(knobSize));
+-    col2.removeFromTop(spacing);
++    col2.removeFromTop(12);
+     decayLabel.setBounds(col2.removeFromTop(labelH));
+     decayKnob.setBounds(col2.removeFromTop(knobSize));
+     col2.removeFromTop(spacing);
+-    constButton.setBounds(col2.removeFromTop(24));
+-    col2.removeFromTop(spacing);
+-    presetLabel.setBounds(col2.removeFromTop(labelH));
+-    {
+-        auto presetRow = col2.removeFromTop(24);
+-        savePresetButton.setBounds(presetRow.removeFromLeft(48));
+-        presetRow.removeFromLeft(4);
+-        loadPresetButton.setBounds(presetRow.removeFromLeft(48));
+-    }
+-    bounds.removeFromLeft(spacing);
++    constButton.setBounds(col2.removeFromTop(19));
++
++    bounds.removeFromLeft(leftColumnGap - resonatorInset);
+
+     // ── Column 9 (Crisp only, right-most): Chorus / LFO / DC Center / 2x OS ──
+     if (crisp)
+@@ -735,7 +928,7 @@ void ResonateAudioProcessorEditor::layoutContent()
+     }
+
+     // ── Column 8: Width / Gain / Dry-Wet / Wet Only / (Exp Decay) ────────────
+-    auto col8 = bounds.removeFromRight(100);
++    auto col8 = bounds.removeFromRight(100).withTrimmedTop(6);
+     widthLabel.setBounds(col8.removeFromTop(labelH));
+     widthKnob.setBounds(col8.removeFromTop(knobSize));
+     col8.removeFromTop(spacing);
+@@ -745,7 +938,7 @@ void ResonateAudioProcessorEditor::layoutContent()
+     dryWetLabel.setBounds(col8.removeFromTop(labelH));
+     dryWetKnob.setBounds(col8.removeFromTop(knobSize));
+     col8.removeFromTop(spacing);
+-    wetOnlyButton.setBounds(col8.removeFromTop(24));
++    wetOnlyButton.setBounds(col8.removeFromTop(19).reduced(8, 0));
+     if (crisp)
+     {
+         col8.removeFromTop(spacing);
+@@ -757,7 +950,7 @@ void ResonateAudioProcessorEditor::layoutContent()
+     int channelWidth = bounds.getWidth() / ResonateAudioProcessor::MAX_RESONATORS;
+     for (int i = 0; i < ResonateAudioProcessor::MAX_RESONATORS; ++i)
+     {
+-        auto channelBounds = bounds.removeFromLeft(channelWidth).reduced(3);
++        auto channelBounds = bounds.removeFromLeft(channelWidth).reduced(resonatorInset);
+         channels[i]->setBounds(channelBounds);
+     }
+ }
 diff --git a/effects/resonate/src/PluginEditor.h b/effects/resonate/src/PluginEditor.h
-index d8b27bb..5cf108c 100644
+index d8b27bb..8955b9c 100644
 --- a/effects/resonate/src/PluginEditor.h
 +++ b/effects/resonate/src/PluginEditor.h
 @@ -26,7 +26,7 @@
@@ -11,12 +603,235 @@ index d8b27bb..5cf108c 100644
      int note = midiNote % 12;
      return juce::String(noteNames[note]) + juce::String(octave);
  }
-@@ -70,7 +70,7 @@ public:
-             g.setFont(12.0f);
-             auto bounds = getLocalBounds();
-             bounds.removeFromLeft(30);
+@@ -38,6 +38,8 @@ public:
+     AKnob()
+     {
+         setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
++        setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
++        setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+         setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 18);
+         setRotaryParameters(juce::MathConstants<float>::pi * 1.2f,
+             juce::MathConstants<float>::pi * 2.8f, true);
+@@ -66,20 +68,13 @@ public:
+     {
+         if (isNoteDisplay)
+         {
+-            g.setColour(juce::Colours::black);
+-            g.setFont(12.0f);
+-            auto bounds = getLocalBounds();
+-            bounds.removeFromLeft(30);
 -            int lw = g.getCurrentFont().getStringWidth("Note: ");
-+            int lw = juce::GlyphArrangement::getStringWidthInt(g.getCurrentFont(), "Note: ");
-             g.drawText("Note: ", bounds.removeFromLeft(lw),
-                 juce::Justification::centredLeft);
-             g.setColour(juce::Colour(0xff00aaaa));
+-            g.drawText("Note: ", bounds.removeFromLeft(lw),
+-                juce::Justification::centredLeft);
+-            g.setColour(juce::Colour(0xff00aaaa));
+-            g.setFont(16.0f);
+-            g.drawText(value, bounds, juce::Justification::centredLeft);
++            g.setColour(juce::Colour(0xff8de0ce));
++            g.setFont(13.0f);
++            g.drawText("Note " + value, getLocalBounds(), juce::Justification::centred);
+         }
+         else
+         {
+-            g.setColour(juce::Colour(0xff00d4ff));
++            g.setColour(juce::Colour(0xff8de0ce));
+             g.setFont(12.0f);
+             g.drawText(value, getLocalBounds(), juce::Justification::centred);
+         }
+@@ -107,9 +102,9 @@ public:
+             return;
+
+         auto r = getLocalBounds().toFloat().reduced(1.0f);
+-        g.setColour(juce::Colour(0xff00aaaa).withAlpha(0.18f));
++        g.setColour(juce::Colour(0xff8de0ce).withAlpha(0.18f));
+         g.fillRoundedRectangle(r, 3.0f);
+-        g.setColour(juce::Colour(0xff007e8a));
++        g.setColour(juce::Colour(0xffa8eddf));
+         g.setFont(11.0f);
+         g.drawText("MIDI " + midiNoteToNoteName(note), getLocalBounds(),
+             juce::Justification::centred);
+@@ -119,22 +114,6 @@ private:
+     int note = -1;
+ };
+
+-//==============================================================================
+-// Branding, drawn inside the scaled content so it resizes with everything else.
+-class BrandingPanel : public juce::Component
+-{
+-public:
+-    void paint(juce::Graphics& g) override
+-    {
+-        g.setColour(juce::Colours::white);
+-        g.setFont(16.0f);
+-        g.drawText("aqua", 0, 0, 60, 20, juce::Justification::left);
+-        g.drawText("node", 0, 20, 60, 20, juce::Justification::left);
+-        g.drawText("reso", 42, 0, 60, 20, juce::Justification::left);
+-        g.drawText("nate", 42, 20, 60, 20, juce::Justification::left);
+-    }
+-};
+-
+ //==============================================================================
+ class ResonateChannel : public juce::Component, private juce::Slider::Listener
+ {
+@@ -161,16 +140,16 @@ public:
+     // Layout constants, shared with resized() below so the editor can
+     // calculate exactly how much extra height the Per Res knob row needs
+     // (decay + const + color + pan) instead of guessing at a fixed number.
+-    static constexpr int KNOB_SIZE = 90;
++    static constexpr int KNOB_SIZE = 58;
+     static constexpr int LABEL_H = 14;
+-    static constexpr int ROW_SPACING = 4;
+-    static constexpr int BUTTON_H = 24;
++    static constexpr int ROW_SPACING = 8;
++    static constexpr int BUTTON_H = 19;
+
+     // The Per Res knob row (decay/const/color/pan) uses a smaller knob size
+     // and tighter spacing than the main strip, purely so switching Per Res
+     // on doesn't add a huge amount of extra window height.
+-    static constexpr int PER_RES_KNOB_SIZE = 70;
+-    static constexpr int PER_RES_ROW_SPACING = 2;
++    static constexpr int PER_RES_KNOB_SIZE = 44;
++    static constexpr int PER_RES_ROW_SPACING = 6;
+
+     // Extra height consumed when the Per Res knobs (decay/const/color/pan)
+     // are shown, i.e. exactly the block added in resized() below. Const has
+@@ -196,7 +175,7 @@ private:
+     AKnob              perResDecayKnob;
+     AKnob              perResColorKnob;
+     AKnob              perResPanKnob;
+-    juce::ToggleButton perResConstButton;
++    juce::TextButton perResConstButton;
+
+     ValueDisplay    noteDisplay;
+     MidiNoteDisplay midiDisplay;
+@@ -210,7 +189,7 @@ private:
+     ALabel perResPanLabel{ "Pan" };
+     ALabel numberLabel;
+
+-    juce::ToggleButton enableButton;
++    juce::TextButton enableButton;
+
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> noteAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment;
+@@ -247,22 +226,45 @@ private:
+     // Everything below lives inside this, which gets an AffineTransform scale.
+     // That means the whole fixed-pixel layout below stays exactly as designed
+     // and simply gets drawn larger or smaller.
++    class DarkLookAndFeel : public juce::LookAndFeel_V4
++    {
++    public:
++        void drawButtonText(juce::Graphics&, juce::TextButton&, bool, bool) override;
++        void drawButtonBackground(juce::Graphics&, juce::Button&, const juce::Colour&, bool, bool) override;
++        void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
++        void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
++        juce::Label* createSliderTextBox(juce::Slider&) override;
++        void drawRotarySlider(juce::Graphics&, int x, int y, int width, int height,
++            float position, float startAngle, float endAngle, juce::Slider&) override;
++    };
++
++    DarkLookAndFeel darkLookAndFeel;
+     juce::Component content;
+-    BrandingPanel   branding;
+
+     juce::ComponentBoundsConstrainer constrainer;
+     double uiScale = 1.0;
+
+     // Column 1: Filter + Smooth + MIDI
+-    juce::ComboBox      filterOnSelector;
++    juce::TextButton      filterOnButton;
+     AKnob              filterFreqKnob;
+-    juce::ComboBox     filterTypeSelector;
+-    juce::ToggleButton midiEnableButton;
++    class FilterTypeButton : public juce::Button
++    {
++    public:
++        FilterTypeButton(const juce::String& name, int type);
++        void paintButton(juce::Graphics&, bool highlighted, bool pressed) override;
++
++    private:
++        int filterType;
++    };
++
++    FilterTypeButton filterTypeButtons[4] {
++        { "Lowpass", 0 }, { "Highpass", 1 }, { "Bandpass", 2 }, { "Notch", 3 }
++    };
++    juce::TextButton midiEnableButton;
+     ALabel filterLabel{ "Filter" };
+-    ALabel freqLabel{ "Frequency" };
+-    ALabel filterTypeLabel{ "Type" };
++    ALabel freqLabel{ "Freq" };
+
+-    // Engine selector (below the branding): Modelled | Native | Crisp | Dark
++    // Engine selector: Modelled | Native | Crisp | Dark
+     juce::ComboBox engineSelector;
+     ALabel engineLabel{ "Engine" };
+
+@@ -278,11 +280,11 @@ private:
+     ValueDisplay freqDisplay;
+
+     // Column 2: Mode / Color / Global-Individual / Decay / Const / Presets
+-    juce::ComboBox     modeSelector;
++    juce::TextButton     shapeModeButton;
+     AKnob              colorKnob;
+-    juce::ComboBox     perResSelector;   // replaces the old Per Res toggle: Global | Individual
++    juce::TextButton     perResModeButton;
+     AKnob              decayKnob;
+-    juce::ToggleButton constButton;
++    juce::TextButton constButton;
+     juce::TextButton   savePresetButton;
+     juce::TextButton   loadPresetButton;
+     ALabel modeLabel{ "Shape Mode" };
+@@ -301,7 +303,7 @@ private:
+     AKnob              widthKnob;
+     AKnob              gainKnob;
+     AKnob              dryWetKnob;
+-    juce::ToggleButton wetOnlyButton;
++    juce::TextButton wetOnlyButton;
+     ALabel widthLabel{ "Width" };
+     ALabel gainLabel{ "Gain" };
+     ALabel dryWetLabel{ "Dry/Wet" };
+@@ -310,19 +312,19 @@ private:
+     ValueDisplay dryWetDisplay;
+
+     // APVTS attachments
+-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterAttachment;
++    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> filterAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>   filterFreqAttachment;
+-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> filterTypeAttachment;
++    std::unique_ptr<juce::ParameterAttachment> filterTypeAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> engineAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>   smoothAttachment, chorusAttachment,
+                                                                             lfoRateAttachment, lfoDepthAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   expDecayAttachment, centerAttachment,
+                                                                             oversample2xAttachment;
+-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment;
++    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> modeAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>   decayAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   constAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>   colorAttachment;
+-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> perResAttachment;
++    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> perResAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>   midiEnableAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>   widthAttachment;
+     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>   gainAttachment;
+@@ -355,16 +357,12 @@ private:
+     void flashPresetMessage(const juce::String& msg);
+     int  presetMessageTicks = 0;
+
+-    // Base layout is sized for 7 resonator columns (I-VII) at the same
+-    // ~119px column width the original 5-column layout used, plus one more
+-    // control row in Column 1 (2x OS) at the same slack the design already had.
+-    static constexpr int LOGICAL_WIDTH = 1168;
+-    static constexpr int BASE_HEIGHT = 412;
++    // Crisp adds one control column and a Smooth knob.
++    static constexpr int LOGICAL_WIDTH = 976;
++    static constexpr int BASE_HEIGHT = 356;
+
+-    // Crisp view: one extra column on the right (as in the beta) and a bit
+-    // more height for the Smooth knob in column 1.
+-    static constexpr int CRISP_WIDTH = 1288;
+-    static constexpr int CRISP_HEIGHT = 456;
++    static constexpr int CRISP_WIDTH = 1082;
++    static constexpr int CRISP_HEIGHT = 408;
+
+     // Exactly the height the resonator channel strips need for their
+     // Per Res knob row -- no more, so the taller view fits its content the
