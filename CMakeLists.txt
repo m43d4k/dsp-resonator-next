@@ -27,10 +27,11 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMA
 set_property(TARGET clap_juce_sources PROPERTY INTERFACE_SOURCES "${wrapper_dir}/${wrapper_name}")
 
 set(resonate_source references/aquanode-plugins/effects/resonate/src)
+set(resonator_id "com.warfarcana.resonator-next")
 juce_add_plugin(ResonatorNext
-    COMPANY_NAME "Resonator Next"
-    BUNDLE_ID "local.resonator-next.plugin"
-    PLUGIN_MANUFACTURER_CODE RsNx
+    COMPANY_NAME "Warf"
+    BUNDLE_ID "${resonator_id}.Vst3"
+    PLUGIN_MANUFACTURER_CODE Warf
     PLUGIN_CODE Rsnx
     PRODUCT_NAME "Resonator Next"
     NEEDS_MIDI_INPUT TRUE
@@ -46,8 +47,12 @@ target_compile_definitions(ResonatorNext PUBLIC
 target_link_libraries(ResonatorNext PRIVATE juce::juce_audio_utils juce::juce_dsp)
 
 clap_juce_extensions_plugin(TARGET ResonatorNext
-    CLAP_ID "local.resonator-next.plugin"
+    CLAP_ID "${resonator_id}"
     CLAP_FEATURES audio-effect resonator)
+if(APPLE)
+    set_target_properties(ResonatorNext_CLAP PROPERTIES
+        MACOSX_BUNDLE_GUI_IDENTIFIER "${resonator_id}.Clap")
+endif()
 
 option(RESONATOR_BUILD_TESTS "Build offline DSP regression tests" OFF)
 if(RESONATOR_BUILD_TESTS)
