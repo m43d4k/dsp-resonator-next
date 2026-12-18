@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Resonator Next の開発用ビルド"
+set -euo pipefail
+
+if [[ ! -d .venv ]]; then
+    uv venv --python 3.12 .venv
+fi
+source .venv/bin/activate
+exec uv run --active scripts/release.py build "$@"

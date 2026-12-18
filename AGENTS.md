@@ -9,6 +9,14 @@ Resonator Next は入力音を最大 7 基のレゾネーターで共鳴させ�
 - 実装変更後は参照先の基準コミットからの差分を確認し、必要な変更を `resonate.patch` に反映する。新規ファイルは通常の `git diff` に含まれない。下記の手順で再現性を確認する。
 - 仕様変更時は [SPEC.md](SPEC.md) の該当箇所と `tests/DspRegression.cpp` の検証範囲を見直す。ビルド設定と依存バージョンは `CMakeLists.txt` で管理する。
 
+## Resonator Next のリリース
+
+- 通常のビルドは `mise run build` を使う。成果物は `build/ResonatorNext_artefacts/Release/` 内の `CLAP/` と `VST3/` に生成される。版番号は `CMakeLists.txt` の `project(ResonatorNext VERSION ...)` で管理する。
+- リリース準備を依頼されたら、直近の公開タグ以降（初回は全履歴）の変更を確認する。版番号が未定なら候補と理由を提示し、ユーザーと合意した番号で `mise run prepare-release X.Y.Z` を実行する。
+- [README](README.md) の手順に従い、`release-notes/vX.Y.Z.md` を利用者向けの日本語で仕上げる。版番号、タイトル、説明全文、配布 ZIP のファイル名と直下の内容、パッチ照合・ビルド・DSP 回帰テスト・署名・arm64 の検証結果をユーザーに提示する。
+- リリース準備はレビュー依頼までとする。修正後は内容を再提示し、コードや版番号を変更した場合は準備タスクを再実行して検証する。
+- ユーザーが公開を明示的に承認した後に、レビュー済みの変更だけをコミットする。作業ツリーがクリーンであること、対象コミットと公開先の `origin` を確認して `mise run release` を実行し、GitHub Release の公開 URL を報告する。
+
 ## 現行仕様
 
 [SPEC.md](SPEC.md) に 4 エンジンの DSP、パラメーター一覧、信号経路、MIDI、余韻処理、プリセット互換性をまとめている。実装変更前に該当箇所を確認する。

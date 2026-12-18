@@ -36,6 +36,15 @@ ctest --test-dir build --output-on-failure
 
 成果物は `build/ResonatorNext_artefacts/Release/` 内の `CLAP/` と `VST3/` に生成される。
 
+## macOS arm64 向けのリリース
+
+初回セットアップ後、mise と uv があれば `mise run build` で上記と同じ場所にビルドできる。タスクは初回に Python 3.12 の `.venv` を作成する。
+
+1. `mise run prepare-release X.Y.Z` で CMake の版番号を更新し、前回の公開タグ以降のコミットから `release-notes/vX.Y.Z.md` を作成する。再実行時は既存のノートを保持する。公開履歴の確認には GitHub の `origin` と認証済みの GitHub CLI（`gh`）を使う。`origin` とローカルの `v*` タグが両方ない場合も、初回として全履歴から準備できる。
+2. 参照先のソースと `resonate.patch` の照合、ビルド、DSP 回帰テストの結果を確認する。タスクは配布用コピーにアドホック署名し、署名と arm64 を検証する。`build/release/ResonatorNext-vX.Y.Z-macOS-arm64.zip` の直下には `Resonator Next.clap` と `Resonator Next.vst3` が入る。
+3. ノートの先頭行を `# リリースタイトル`、本文を利用者向けの説明に仕上げ、`<!-- DRAFT -->` と作業用のコミット一覧を削除する。
+4. 公開の承認後、版番号とノートを含む変更をコミットし、作業ツリーがクリーンな状態で `mise run release` を実行する。再ビルドと検証後、HEAD のタグを `origin` に push し、ZIP を添付して GitHub Release を公開する。
+
 ## ベースとなったプラグイン
 
 Aquanode の [Resonate](https://github.com/aquanodemusic/aquanode-plugins/tree/35f0676f1d1ba2ac6841abc7a65bab8587a11ab0/effects/resonate) から、4 種類のエンジンと MIDI による音程制御を引き継いだ。初期設定の Modelled が Resonators の実測モデルにあたる。
