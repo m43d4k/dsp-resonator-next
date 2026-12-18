@@ -57,9 +57,7 @@ def prepare_notes(notes, tag, previous):
         return
     revisions = "HEAD"
     if previous:
-        # GitHub releases can have tags that are absent from the local clone.
-        run("git", "fetch", "--no-tags", "origin", f"refs/tags/{previous}")
-        base = output("git", "rev-parse", "FETCH_HEAD^{commit}")
+        base = output("gh", "api", f"repos/{{owner}}/{{repo}}/commits/{previous}", "--jq", ".sha")
         run("git", "merge-base", "--is-ancestor", base, "HEAD")
         revisions = f"{base}..HEAD"
     changes = output("git", "log", "--format=- %s", revisions)
@@ -128,15 +126,22 @@ def publish(notes, tag, commit):
     local = output("git", "tag", "--list", tag)
     if local and output("git", "rev-parse", f"{ref}^{{commit}}") != commit:
         sys.exit(f"Local {tag} points to another commit.")
+    repo = "repos/{owner}/{repo}"
+    remote = output("gh", "api", f"{repo}/git/matching-refs/tags/{tag}",
+                    "--jq", f'.[] | select(.ref == "{ref}") | .object.sha')
+    if remote and remote != commit:
+        sys.exit(f"GitHub tag {tag} does not point directly to {commit}.")
+    main = output("gh", "api", f"{repo}/commits/main", "--jq", ".sha")
+    if main != commit:
+        branch = output("git", "branch", "--show-current")
+        if branch == "main" and output("git", "merge-base", main, commit) == main:
+            sys.exit("未公開です。手元で git push origin main を実行後、mise run release を再実行してください。")
+        sys.exit("GitHub の main と公開対象が異なります。履歴を確認してください。")
     archive = build_package(tag)
     check_clean()
     if output("git", "rev-parse", "HEAD") != commit:
         sys.exit("HEAD changed during the build.")
-    if not local:
-        run("git", "tag", tag, commit)
-    run("git", "push", "--dry-run", "origin", ref)
-    run("git", "push", "origin", ref)
-    run("gh", "release", "create", tag, archive, "--verify-tag", "--title", title,
+    run("gh", "release", "create", tag, archive, "--target", commit, "--title", title,
         "--notes-file", "-", input=body.strip() + "\n", text=True)
 
 

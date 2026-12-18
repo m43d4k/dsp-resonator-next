@@ -43,7 +43,8 @@ ctest --test-dir build --output-on-failure
 1. `mise run prepare-release X.Y.Z` で CMake の版番号を更新し、前回の公開タグ以降のコミットから `release-notes/vX.Y.Z.md` を作成する。再実行時は既存のノートを保持する。公開履歴の確認には GitHub の `origin` と認証済みの GitHub CLI（`gh`）を使う。`origin` とローカルの `v*` タグが両方ない場合も、初回として全履歴から準備できる。
 2. 参照先のソースと `resonate.patch` の照合、ビルド、DSP 回帰テストの結果を確認する。タスクは配布用コピーにアドホック署名し、署名と arm64 を検証する。`build/release/ResonatorNext-vX.Y.Z-macOS-arm64.zip` の直下には `Resonator Next.clap` と `Resonator Next.vst3` が入る。
 3. ノートの先頭行を `# リリースタイトル`、本文を利用者向けの説明に仕上げ、`<!-- DRAFT -->` と作業用のコミット一覧を削除する。
-4. 公開の承認後、版番号とノートを含む変更をコミットし、作業ツリーがクリーンな状態で `mise run release` を実行する。再ビルドと検証後、HEAD のタグを `origin` に push し、ZIP を添付して GitHub Release を公開する。
+4. 公開の承認後、版番号とノートを含む変更をコミットし、作業ツリーがクリーンな状態で `mise run release` を実行する。ローカルの main が GitHub より進んでいる場合は、案内に従って手動で `git push origin main` を実行し、タスクを再実行する。
+5. HEAD と GitHub の main が一致したら、タスクは再ビルドと検証後に `gh release create --target <コミットSHA>` でタグを作成し、ZIP を添付して公開する。タスクは自動で push しない。
 
 ## ベースとなったプラグイン
 

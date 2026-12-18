@@ -11,6 +11,8 @@ Resonator Next は入力音を最大 7 基のレゾネーターで共鳴させ�
 
 ## Resonator Next のリリース
 
+- GitHub へのアクセスは `gh` を使い、SSH 接続や自動 push は行わない。公開対象の main が未送信の場合は、最後にユーザーへ `git push origin main` を案内する。タグは GitHub Release の公開時に `gh` で作成する。
+
 - 通常のビルドは `mise run build` を使う。成果物は `build/ResonatorNext_artefacts/Release/` 内の `CLAP/` と `VST3/` に生成される。版番号は `CMakeLists.txt` の `project(ResonatorNext VERSION ...)` で管理する。
 - リリース準備を依頼されたら、直近の公開タグ以降（初回は全履歴）の変更を確認する。版番号が未定なら候補と理由を提示し、ユーザーと合意した番号で `mise run prepare-release X.Y.Z` を実行する。
 - [README](README.md) の手順に従い、`release-notes/vX.Y.Z.md` を利用者向けの日本語で仕上げる。版番号、タイトル、説明全文、配布 ZIP のファイル名と直下の内容、パッチ照合・ビルド・DSP 回帰テスト・署名・arm64 の検証結果をユーザーに提示する。
