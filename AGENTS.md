@@ -1,5 +1,51 @@
 # プロジェクト作業ガイド
 
+Resonator Next は入力音を最大 7 基のレゾネーターで共鳴させる JUCE 製の CLAP・VST3 エフェクト。環境構築とテストコマンドは [README](README.md) を参照。
+
+## 実装とパッチの管理
+
+- 親リポジトリが管理する実装差分は `resonate.patch`。CMake がコンパイルするのは Git 管理対象外の別リポジトリ `references/aquanode-plugins/effects/resonate/src/`。ビルド時にパッチは自動適用されない。
+- 作業前に親と参照先の両方で `git status --short` を確認する。参照先の変更には適用済みのパッチが含まれる。既存の差分を消したり、パッチを重ねて適用したりしない。
+- 実装変更後は参照先の基準コミットからの差分を確認し、必要な変更を `resonate.patch` に反映する。新規ファイルは通常の `git diff` に含まれない。下記の手順で再現性を確認する。
+- 仕様変更時は [SPEC.md](SPEC.md) の該当箇所と `tests/DspRegression.cpp` の検証範囲を見直す。ビルド設定と依存バージョンは `CMakeLists.txt` で管理する。
+
+## 現行仕様
+
+[SPEC.md](SPEC.md) に 4 エンジンの DSP、パラメーター一覧、信号経路、MIDI、余韻処理、プリセット互換性をまとめている。実装変更前に該当箇所を確認する。
+
+パラメーター ID や選択肢の順序を変更する際は、保存状態とホストのオートメーションへの影響を確認する。旧形式の移行処理は `PluginProcessor.cpp` の `upgradeStateXml` にある。
+
+## 開発時の検証
+
+### DSP 回帰テストの範囲
+
+[DspRegression](tests/DspRegression.cpp) は次の 2 点をサンプル単位で比較します。
+
+- モノとステレオで、4 エンジンの切り替えや MIDI・パラメーター変更を含む同じ入力を処理し、準備時の容量が 513 と 64 で出力が一致すること。
+- Modelled と Dark でフィルターを有効にし、48 kHz から 44.1 kHz に変更した結果が、最初から 44.1 kHz で処理した結果と一致すること。
+
+UI 操作、DAW での読み込み、プリセットの往復はこのテストの対象外です。
+
+### パッチと作業中のソースを照合する
+
+一時的な Git インデックスに基準コミットとパッチを展開し、実際のソースと比較します。作業ファイルと通常のステージ内容は変更しません。
+
+```sh
+(
+  set -e
+  cd references/aquanode-plugins
+  tmpdir=$(mktemp -d)
+  trap 'rm -f "$tmpdir/index" "$tmpdir/index.lock" && rmdir "$tmpdir"' EXIT
+  export GIT_INDEX_FILE="$tmpdir/index"
+  git read-tree 35f0676f1d1ba2ac6841abc7a65bab8587a11ab0
+  git apply --cached ../../resonate.patch
+  git status --short --untracked-files=all -- effects/resonate/src
+  git diff --exit-code -- effects/resonate/src
+)
+```
+
+`git status` の左列には HEAD に対するパッチの変更が表示されます。右列の変更や `??` はパッチと作業ファイルの差を示します。`git diff` は追跡対象の差分があれば終了コード 1 を返します。
+
 ## 補助作業での Python
 
 - 補助スクリプトや調査で Python を使う場合は、リポジトリ直下の `.venv` を使用し、`uv run --active` で実行する。その前に `source .venv/bin/activate` で対象の環境を有効化する。

@@ -1,0 +1,93 @@
+--- a/clap-juce-wrapper.cpp
++++ b/clap-juce-wrapper.cpp
+@@ -1011,13 +1011,14 @@
+     bool audioPortsInfo(uint32_t index, bool isInput,
+                         clap_audio_port_info *info) const noexcept override
+     {
+-        // For now hardcode to stereo out. Fix this obviously.
+         const auto bus = processor->getBus(isInput, (int)index);
+-        const auto busDefaultLayout = bus->getDefaultLayout();
++        if (!bus)
++            return false;
++        const auto layout = bus->getCurrentLayout();
+
+         // For now we only support mono or stereo buses
+-        jassert(busDefaultLayout == juce::AudioChannelSet::mono() ||
+-                busDefaultLayout == juce::AudioChannelSet::stereo());
++        jassert(layout == juce::AudioChannelSet::mono() ||
++                layout == juce::AudioChannelSet::stereo());
+
+         auto getPortID = [](bool isPortInput, uint32_t portIndex) {
+             return (isPortInput ? 1 << 15 : 1) + portIndex;
+@@ -1045,7 +1046,8 @@
+             info->flags |= CLAP_AUDIO_PORT_REQUIRES_COMMON_SAMPLE_SIZE;
+         }
+
+-        if (processor->getBus(!isInput, (int)index) != nullptr)
++        const auto opposite = processor->getBus(!isInput, (int)index);
++        if (opposite && opposite->getCurrentLayout() == layout)
+         {
+             // this bus has a corresponding bus on the other side, so it can do in-place processing
+             info->in_place_pair = getPortID(!isInput, index);
+@@ -1056,11 +1058,11 @@
+             info->in_place_pair = CLAP_INVALID_ID;
+         }
+
+-        info->channel_count = (uint32_t)busDefaultLayout.size();
++        info->channel_count = (uint32_t)layout.size();
+
+-        if (busDefaultLayout == juce::AudioChannelSet::mono())
++        if (layout == juce::AudioChannelSet::mono())
+             info->port_type = CLAP_PORT_MONO;
+-        else if (busDefaultLayout == juce::AudioChannelSet::stereo())
++        else if (layout == juce::AudioChannelSet::stereo())
+             info->port_type = CLAP_PORT_STEREO;
+         else
+             jassertfalse; // @TODO: implement CLAP_PORT_SURROUND and CLAP_PORT_AMBISONIC through
+@@ -1068,17 +1070,39 @@
+
+         return true;
+     }
+-    uint32_t audioPortsConfigCount() const noexcept override
++
++    bool implementsAudioPortsConfig() const noexcept override { return true; }
++    uint32_t audioPortsConfigCount() const noexcept override { return 3; }
++
++    bool audioPortsGetConfig(uint32_t index, clap_audio_ports_config *config) const noexcept override
+     {
+-        DBG("audioPortsConfigCount CALLED - returning 0");
+-        return 0;
++        if (index >= audioPortsConfigCount())
++            return false;
++
++        static constexpr const char *names[] = {"Stereo", "Mono", "Mono to Stereo"};
++        *config = {};
++        config->id = index;
++        snprintf(config->name, sizeof(config->name), "%s", names[index]);
++        config->input_port_count = config->output_port_count = 1;
++        config->has_main_input = config->has_main_output = true;
++        config->main_input_channel_count = index == 0 ? 2 : 1;
++        config->main_output_channel_count = index == 1 ? 1 : 2;
++        config->main_input_port_type = index == 0 ? CLAP_PORT_STEREO : CLAP_PORT_MONO;
++        config->main_output_port_type = index == 1 ? CLAP_PORT_MONO : CLAP_PORT_STEREO;
++        return true;
+     }
+-    bool audioPortsGetConfig(uint32_t /*index*/,
+-                             clap_audio_ports_config * /*config*/) const noexcept override
++
++    bool audioPortsSetConfig(clap_id id) noexcept override
+     {
+-        return false;
++        clap_audio_ports_config config{};
++        if (isActive() || !audioPortsGetConfig(id, &config))
++            return false;
++
++        auto layout = processor->getBusesLayout();
++        layout.getChannelSet(true, 0) = juce::AudioChannelSet::canonicalChannelSet(config.main_input_channel_count);
++        layout.getChannelSet(false, 0) = juce::AudioChannelSet::canonicalChannelSet(config.main_output_channel_count);
++        return processor->setBusesLayout(layout);
+     }
+-    bool audioPortsSetConfig(clap_id /*configId*/) noexcept override { return false; }
+
+     bool implementsNotePorts() const noexcept override { return true; }
+     uint32_t notePortsCount(bool is_input) const noexcept override

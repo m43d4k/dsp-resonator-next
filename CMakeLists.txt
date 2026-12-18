@@ -10,6 +10,22 @@ FetchContent_Declare(clap_juce_extensions
     GIT_TAG cacbc07d54a86f35c2c4430ab37cdb57b6b746da)
 FetchContent_MakeAvailable(JUCE clap_juce_extensions)
 
+# The pinned CLAP wrapper only advertises the default bus layout.
+# Patch a build-local copy, leaving shared FetchContent sources untouched.
+find_package(Git REQUIRED)
+set(wrapper_dir "${CMAKE_CURRENT_BINARY_DIR}/clap-wrapper")
+set(ports_patch "${CMAKE_CURRENT_SOURCE_DIR}/clap-ports.patch")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${ports_patch}")
+get_target_property(wrapper_source clap_juce_sources INTERFACE_SOURCES)
+get_filename_component(wrapper_name "${wrapper_source}" NAME)
+configure_file("${wrapper_source}" "${wrapper_dir}/${wrapper_name}" COPYONLY)
+configure_file("${clap_juce_extensions_SOURCE_DIR}/src/wrapper/clap-juce-wrapper.cpp"
+               "${wrapper_dir}/clap-juce-wrapper.cpp" COPYONLY)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}"
+                        "${GIT_EXECUTABLE}" apply "${ports_patch}"
+                WORKING_DIRECTORY "${wrapper_dir}" COMMAND_ERROR_IS_FATAL ANY)
+set_property(TARGET clap_juce_sources PROPERTY INTERFACE_SOURCES "${wrapper_dir}/${wrapper_name}")
+
 set(resonate_source references/aquanode-plugins/effects/resonate/src)
 juce_add_plugin(ResonatorNext
     COMPANY_NAME "Resonator Next"

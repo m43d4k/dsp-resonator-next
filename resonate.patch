@@ -836,7 +836,7 @@ index d8b27bb..8955b9c 100644
      // Exactly the height the resonator channel strips need for their
      // Per Res knob row -- no more, so the taller view fits its content the
 diff --git a/effects/resonate/src/CrispEngine.h b/effects/resonate/src/CrispEngine.h
-index 2573985..8fa4f72 100644
+index 2573985..b6f569c 100644
 --- a/effects/resonate/src/CrispEngine.h
 +++ b/effects/resonate/src/CrispEngine.h
 @@ -44,6 +44,7 @@ struct Resonate
@@ -847,7 +847,17 @@ index 2573985..8fa4f72 100644
      bool   enabled = true;
 
      float  lpfState[2] = { 0.0f, 0.0f };
-@@ -144,32 +145,19 @@ public:
+@@ -104,7 +105,8 @@ struct Params
+     bool   constMode = false, center = true, expDecay = false, perRes = false, os2x = false;
+     int    mode = 0;
+     float  width = 1.0f;
+-    double pan[kMaxRes] = { 0.0, -100.0, 100.0, -100.0, 100.0, -100.0, 100.0 };
++    float panL[kMaxRes] = { 1, 1, 0, 1, 0, 1, 0 };
++    float panR[kMaxRes] = { 1, 0, 1, 0, 1, 0, 1 };
+     struct Res { bool enabled = false; int pitch = 0; double fine = 0, gain = 0, decay = 95, color = 74.2; bool cnst = false; double midiNote = -1; };
+     Res res[kMaxRes];
+ };
+@@ -144,32 +146,19 @@ public:
          if (oversampler) oversampler->reset();
      }
 
@@ -887,7 +897,7 @@ index 2573985..8fa4f72 100644
              renderWet(inPtr, numSamples, nIn, nOut, smoothCoeff);
              for (int ch = 0; ch < nOut; ++ch)
                  outBuffer.copyFrom(ch, 0, wetBuffer, ch, 0, numSamples);
-@@ -186,14 +174,6 @@ public:
+@@ -186,14 +175,6 @@ public:
          auto upBlock = oversampler->processSamplesUp(inBlock);
          const int osNumSamples = static_cast<int>(upBlock.getNumSamples());
 
@@ -902,7 +912,7 @@ index 2573985..8fa4f72 100644
          const float* osInPtr[2] = { upBlock.getChannelPointer(0),
                                      upBlock.getNumChannels() > 1 ? upBlock.getChannelPointer(1) : nullptr };
          renderWet(osInPtr, osNumSamples, nIn, nOut, smoothCoeff);
-@@ -210,6 +190,8 @@ public:
+@@ -210,6 +191,8 @@ public:
      const float* getOutput(int ch) const { return outBuffer.getReadPointer(juce::jmin(ch, 1)); }
 
  private:
@@ -911,7 +921,29 @@ index 2573985..8fa4f72 100644
      Resonate resonators[kMaxRes];
      SVF      inputFilter;
      double   currentSampleRate = 44100.0;
-@@ -248,6 +230,7 @@ private:
+@@ -218,7 +201,7 @@ private:
+     FilterType     filterType = Lowpass;
+     ProcessingMode processingMode = ModeA;
+     float          currentWidth = 1.0f;
+-    double         resPan[kMaxRes] = { 0.0, -100.0, 100.0, -100.0, 100.0, -100.0, 100.0 };
++    float panL[kMaxRes] = {}, panR[kMaxRes] = {};
+     float inputSmoothing[2] = { 0.0f, 0.0f };
+     float outputSmoothing[2] = { 0.0f, 0.0f };
+
+@@ -231,7 +214,11 @@ private:
+         filterType = static_cast<FilterType>(p.filterType);
+         processingMode = (p.mode == 0) ? ModeA : ModeB;
+         currentWidth = p.width;
+-        for (int i = 0; i < kMaxRes; ++i) resPan[i] = p.pan[i];
++        for (int i = 0; i < kMaxRes; ++i)
++        {
++            panL[i] = p.panL[i];
++            panR[i] = p.panR[i];
++        }
+
+         if (filterEnabled && processSampleRate > 0.0)
+         {
+@@ -248,6 +235,7 @@ private:
              r.pitchSemitones = (i == 0) ? 0 : q.pitch;
              r.fineDetune = q.fine;
              r.gain = q.gain;
@@ -919,7 +951,7 @@ index 2573985..8fa4f72 100644
              r.expDecay = p.expDecay;
              r.updateParameters(processSampleRate, p.decay, p.note, p.color, processingMode, p.constMode,
                  p.chorus, i, p.lfoRate, p.lfoDepth, p.center,
-@@ -488,7 +471,6 @@ inline float Resonate::processA(float input, int channel)
+@@ -488,7 +476,6 @@ inline float Resonate::processA(float input, int channel)
          output *= (expEnv[channel] > 0.0f) ? expEnv[channel] / (expEnv[channel] + 0.001f) : 0.0f;
      }
 
@@ -927,7 +959,7 @@ index 2573985..8fa4f72 100644
      return output * gainLinear;
  }
 
-@@ -550,7 +532,6 @@ inline float Resonate::processB(float input, int channel)
+@@ -550,7 +537,6 @@ inline float Resonate::processB(float input, int channel)
          output *= (expEnv[channel] > 0.0f) ? expEnv[channel] / (expEnv[channel] + 0.001f) : 0.0f;
      }
 
@@ -935,6 +967,54 @@ index 2573985..8fa4f72 100644
      return output * gainLinear;
  }
 
+@@ -558,37 +544,7 @@ inline float Resonate::processB(float input, int channel)
+ inline void Engine::renderWet(const float* const inPtr[2], int numSamples, int nIn, int nOut,
+     float smoothCoeff)
+ {
+-    // ── Pan gains ────────────────────────────────────────────────────────────
+-    // Resonator I is stereo: BALANCE law, unity on both sides at centre.
+-    // Resonators II-VII are mono sources: constant-power law that reaches
+-    // exactly 1.0 at the extremes, so the default hard pans are bit-identical
+-    // to the previous fixed routing.
+     const int n = kMaxRes;
+-    float panL[kMaxRes], panR[kMaxRes];
+-    for (int i = 0; i < n; ++i)
+-    {
+-        const double p = juce::jlimit(-1.0, 1.0, resPan[i] / 100.0);
+-
+-        if (i == 0)
+-        {
+-            panL[0] = static_cast<float>(p <= 0.0 ? 1.0 : 1.0 - p);
+-            panR[0] = static_cast<float>(p >= 0.0 ? 1.0 : 1.0 + p);
+-        }
+-        else if (p <= -0.9995)   // snap the extremes: cos(pi/2) is ~6e-17, not 0,
+-        {                        // which would leak the old hard pans at -147 dB
+-            panL[i] = 1.0f; panR[i] = 0.0f;
+-        }
+-        else if (p >= 0.9995)
+-        {
+-            panL[i] = 0.0f; panR[i] = 1.0f;
+-        }
+-        else
+-        {
+-            const double theta = (p + 1.0) * juce::MathConstants<double>::pi * 0.25;
+-            panL[i] = static_cast<float>(std::cos(theta));
+-            panR[i] = static_cast<float>(std::sin(theta));
+-        }
+-    }
+
+     // Which input channel each resonator reads. UNCHANGED from the original
+     // for I-V: keeping this fixed is what makes each resonator's internal
+@@ -631,8 +587,7 @@ inline void Engine::renderWet(const float* const inPtr[2], int numSamples, int n
+         float busL = 0.0f, busR = 0.0f;
+         for (int idx = 1; idx < n; ++idx)
+         {
+-            const int ch = sourceChannel[idx];
+-            if (ch >= nIn) continue;   // mono input: odd-numbered resonators stay silent, as before
++            const int ch = nIn == 1 ? 0 : sourceChannel[idx];
+
+             const float o = (processingMode == ModeA)
+                 ? resonators[idx].processA(sIn[ch], ch)
 diff --git a/effects/resonate/src/NativeEngine.h b/effects/resonate/src/NativeEngine.h
 index d6f5f49..d167ee6 100644
 --- a/effects/resonate/src/NativeEngine.h
@@ -973,10 +1053,242 @@ index d6f5f49..d167ee6 100644
  }
 
 diff --git a/effects/resonate/src/PluginProcessor.cpp b/effects/resonate/src/PluginProcessor.cpp
-index e9541ee..0598110 100644
+index e9541ee..47a7d03 100644
 --- a/effects/resonate/src/PluginProcessor.cpp
 +++ b/effects/resonate/src/PluginProcessor.cpp
-@@ -606,143 +606,144 @@ void ResonateAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
+@@ -168,6 +168,12 @@ ResonateAudioProcessor::~ResonateAudioProcessor() {}
+
+ void ResonateAudioProcessor::cacheRefs()
+ {
++    engineParam = parameters.getRawParameterValue("engine");
++    midiParam = parameters.getRawParameterValue("midi_enabled");
++    gainParam = parameters.getRawParameterValue("gain");
++    dryWetParam = parameters.getRawParameterValue("drywet");
++    wetOnlyParam = parameters.getRawParameterValue("wet_only");
++
+     for (int e = 0; e < NUM_ENGINES; ++e)
+     {
+         const juce::String p = enginePrefix(e);
+@@ -213,7 +219,8 @@ ResonateAudioProcessor::Snapshot ResonateAudioProcessor::snapshot(int e) const
+         o.pitch = q.pitch ? static_cast<int>(q.pitch->load()) : 0;
+         o.fine = q.fine->load(); o.gain = q.gain->load();
+         o.decay = q.decay->load(); o.color = q.color->load();
+-        o.cnst = q.cnst->load() > 0.5f; o.pan = q.pan->load();
++        o.cnst = q.cnst->load() > 0.5f;
++        if (getTotalNumOutputChannels() == 2) o.pan = q.pan->load();
+     }
+     return s;
+ }
+@@ -262,6 +269,9 @@ void   ResonateAudioProcessor::changeProgramName(int, const juce::String&) {}
+ template <class Bank>
+ void ResonateAudioProcessor::prepareModelBank(Bank& b, double sr)
+ {
++    // Recompute rate-dependent coefficients even if the controls haven't moved.
++    b.filterType = -1;
++    for (auto& settings : b.lastSettings) settings.reset();
+     for (auto& v : b.voice) { v.prepare(sr); v.reset(); }
+     for (int ch = 0; ch < 2; ++ch) { b.stage[ch].prepare(sr); b.filt[ch].reset(); }
+ }
+@@ -312,7 +322,8 @@ bool ResonateAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts)
+         && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
+         return false;
+ #if ! JucePlugin_IsSynth
+-    if (layouts.getMainOutputChannelSet() != layouts.getMainInputChannelSet())
++    if (layouts.getMainInputChannelSet() != juce::AudioChannelSet::mono()
++        && layouts.getMainInputChannelSet() != layouts.getMainOutputChannelSet())
+         return false;
+ #endif
+     return true;
+@@ -390,24 +401,31 @@ void ResonateAudioProcessor::handleMidiMessages(const juce::MidiBuffer& midiMess
+ //==============================================================================
+ // Pan law (as in v2): Resonator I = balance; II-VII = constant power,
+ // snapped to exactly 0/1 at the extremes.
+-void ResonateAudioProcessor::computePans(const Snapshot& s, float* panL, float* panR)
++void ResonateAudioProcessor::PanGains::update(int index, std::optional<double> pan)
+ {
+-    for (int i = 0; i < MAX_RESONATORS; ++i)
++    if (!pan)
+     {
+-        const double p = juce::jlimit(-1.0, 1.0, s.res[i].pan / 100.0);
+-        if (i == 0)
+-        {
+-            panL[0] = static_cast<float>(p <= 0.0 ? 1.0 : 1.0 - p);
+-            panR[0] = static_cast<float>(p >= 0.0 ? 1.0 : 1.0 + p);
+-        }
+-        else if (p <= -0.9995) { panL[i] = 1.0f; panR[i] = 0.0f; }
+-        else if (p >= 0.9995)  { panL[i] = 0.0f; panR[i] = 1.0f; }
+-        else
+-        {
+-            const double theta = (p + 1.0) * juce::MathConstants<double>::pi * 0.25;
+-            panL[i] = static_cast<float>(std::cos(theta));
+-            panR[i] = static_cast<float>(std::sin(theta));
+-        }
++        // Mono uses the average of the default stereo gains, independent of Pan.
++        position.reset();
++        left = index == 0 ? 1.0f : 0.5f;
++        right = 0.0f;
++        return;
++    }
++    if (position == pan) return;
++    position = pan;
++    const double p = juce::jlimit(-1.0, 1.0, *pan / 100.0);
++    if (index == 0)
++    {
++        left = static_cast<float>(p <= 0.0 ? 1.0 : 1.0 - p);
++        right = static_cast<float>(p >= 0.0 ? 1.0 : 1.0 + p);
++    }
++    else if (p <= -0.9995) { left = 1.0f; right = 0.0f; }
++    else if (p >= 0.9995)  { left = 0.0f; right = 1.0f; }
++    else
++    {
++        const double theta = (p + 1.0) * juce::MathConstants<double>::pi * 0.25;
++        left = static_cast<float>(std::cos(theta));
++        right = static_cast<float>(std::sin(theta));
+     }
+ }
+
+@@ -420,18 +438,26 @@ template <class Bank>
+ void ResonateAudioProcessor::updateModelBank(Bank& b, const Snapshot& s, double sr)
+ {
+     b.filterOn = s.filterOn;
+-    if (s.filterOn)
++    if (s.filterOn && (s.filterType != b.filterType || s.filterFreq != b.filterFreq))
++    {
++        b.filterType = s.filterType;
++        b.filterFreq = s.filterFreq;
+         for (int ch = 0; ch < 2; ++ch)
+             b.filt[ch].set(s.filterType, s.filterFreq, sr);
++    }
+     b.width = s.width;
+-    computePans(s, b.panL, b.panR);
+
+     for (int i = 0; i < MAX_RESONATORS; ++i)
+     {
+         const auto& q = s.res[i];
+         b.resOn[i] = q.enabled;
+-        b.resGain[i] = juce::Decibels::decibelsToGain(static_cast<float>(q.gain), -100.0f);
+         if (!q.enabled) continue;
++        b.pan[i].update(i, q.pan);
++        if (b.lastGain[i] != q.gain)
++        {
++            b.lastGain[i] = q.gain;
++            b.resGain[i] = juce::Decibels::decibelsToGain(static_cast<float>(q.gain), -100.0f);
++        }
+
+         const double effDecay = s.perRes ? q.decay : s.decay;
+         const double effColor = s.perRes ? q.color : s.color;
+@@ -439,7 +465,10 @@ void ResonateAudioProcessor::updateModelBank(Bank& b, const Snapshot& s, double
+         const double mn = midiNoteFor(i);
+         const double base = (mn >= 0.0) ? mn : (s.note + (i > 0 ? q.pitch : 0));
+         const double note = juce::jlimit(0.0, 135.0, base + q.fine / 100.0);
++        const auto settings = std::make_tuple(note, effDecay, effColor, effConst, s.mode == 1);
++        if (b.lastSettings[i] == settings) continue;
+         b.voice[i].setParams(note, effDecay, effColor, effConst, s.mode == 1);
++        b.lastSettings[i] = settings;
+     }
+ }
+
+@@ -460,15 +489,15 @@ void ResonateAudioProcessor::renderModelBank(Bank& b, const float* const in[2],
+         // Resonator I: mono sum in, same to both sides (then balance)
+         const float mono = (nIn > 1) ? 0.5f * (sIn[0] + sIn[1]) : sIn[0];
+         const float o1 = b.resOn[0] ? b.voice[0].process(mono) * b.resGain[0] : 0.0f;
+-        float L = o1 * b.panL[0], R = o1 * b.panR[0];
++        float L = o1 * b.pan[0].left, R = o1 * b.pan[0].right;
+
+         float busL = 0.0f, busR = 0.0f;
+         for (int i = 1; i < MAX_RESONATORS; ++i)
+         {
+-            const int ch = kSourceChannel[i];
+-            if (ch >= nIn || !b.resOn[i]) continue;
++            const int ch = nIn == 1 ? 0 : kSourceChannel[i];
++            if (!b.resOn[i]) continue;
+             const float o = b.voice[i].process(sIn[ch]) * b.resGain[i];
+-            busL += o * b.panL[i]; busR += o * b.panR[i];
++            busL += o * b.pan[i].left; busR += o * b.pan[i].right;
+         }
+         if (stereoWidth)
+         {
+@@ -487,7 +516,6 @@ void ResonateAudioProcessor::updateNative(const Snapshot& s, double sr)
+ {
+     native.filterOn = s.filterOn; native.filterType = s.filterType; native.mode = s.mode;
+     native.width = s.width;
+-    computePans(s, native.panL, native.panR);
+     if (s.filterOn && sr > 0.0)
+     {
+         const float normFreq = juce::jlimit(0.0f, 0.99f, static_cast<float>(s.filterFreq / (sr * 0.5)));
+@@ -496,6 +524,7 @@ void ResonateAudioProcessor::updateNative(const Snapshot& s, double sr)
+     const auto nm = (s.mode == 0) ? NativeEngine::ModeA : NativeEngine::ModeB;
+     for (int i = 0; i < MAX_RESONATORS; ++i)
+     {
++        native.pan[i].update(i, s.res[i].pan);
+         auto& r = native.res[i];
+         const auto& q = s.res[i];
+         r.enabled = q.enabled; r.pitchSemitones = (i > 0) ? q.pitch : 0;
+@@ -524,15 +553,14 @@ void ResonateAudioProcessor::renderNative(const float* const in[2], int n, int n
+         for (int ch = 0; ch < nIn; ++ch)
+         {
+             const float o = modeA ? native.res[0].processA(sIn[ch], ch) : native.res[0].processB(sIn[ch], ch);
+-            if (ch == 0) L = o * native.panL[0]; else R = o * native.panR[0];
++            if (ch == 0) L = o * native.pan[0].left; else R = o * native.pan[0].right;
+         }
+         float busL = 0.0f, busR = 0.0f;
+         for (int i = 1; i < MAX_RESONATORS; ++i)
+         {
+-            const int ch = kSourceChannel[i];
+-            if (ch >= nIn) continue;
++            const int ch = nIn == 1 ? 0 : kSourceChannel[i];
+             const float o = modeA ? native.res[i].processA(sIn[ch], ch) : native.res[i].processB(sIn[ch], ch);
+-            busL += o * native.panL[i]; busR += o * native.panR[i];
++            busL += o * native.pan[i].left; busR += o * native.pan[i].right;
+         }
+         if (stereoWidth)
+         {
+@@ -547,7 +575,7 @@ void ResonateAudioProcessor::renderNative(const float* const in[2], int n, int n
+ //==============================================================================
+ // Crisp engine parameters
+
+-CrispEngine::Params ResonateAudioProcessor::crispParams(const Snapshot& s) const
++CrispEngine::Params ResonateAudioProcessor::crispParams(const Snapshot& s)
+ {
+     const auto& r = refs[EngineCrisp];
+     CrispEngine::Params p;
+@@ -561,7 +589,9 @@ CrispEngine::Params ResonateAudioProcessor::crispParams(const Snapshot& s) const
+     for (int i = 0; i < MAX_RESONATORS; ++i)
+     {
+         const auto& q = s.res[i];
+-        p.pan[i] = q.pan;
++        crispPan[i].update(i, q.pan);
++        p.panL[i] = crispPan[i].left;
++        p.panR[i] = crispPan[i].right;
+         p.res[i].enabled = q.enabled; p.res[i].pitch = q.pitch; p.res[i].fine = q.fine;
+         p.res[i].gain = q.gain; p.res[i].decay = q.decay; p.res[i].color = q.color;
+         p.res[i].cnst = q.cnst; p.res[i].midiNote = midiNoteFor(i);
+@@ -575,11 +605,13 @@ void ResonateAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
+     juce::ScopedNoDenormals noDenormals;
+     const int totalIn = getTotalNumInputChannels();
+     const int totalOut = getTotalNumOutputChannels();
+-    for (auto i = totalIn; i < totalOut; ++i)
+-        buffer.clear(i, 0, buffer.getNumSamples());
+
+     const int numSamples = buffer.getNumSamples();
+-    const int nIn = juce::jmin(totalIn, 2);
++    // Expand mono before in-place mixing so Dry and every engine see the same input.
++    const bool expandMono = totalIn == 1 && totalOut == 2;
++    if (expandMono)
++        buffer.copyFrom(1, 0, buffer, 0, 0, numSamples);
++    const int nIn = expandMono ? 2 : totalIn;
+     const int nOut = juce::jmin(totalOut, 2);
+     if (numSamples <= 0 || nIn <= 0 || nOut <= 0)
+         return;
+@@ -599,150 +631,151 @@ void ResonateAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
+     }
+
+     // ── MIDI (allocation follows the selected engine's On switches) ─────────
+-    midiEnabled = parameters.getRawParameterValue("midi_enabled")->load() > 0.5f;
++    midiEnabled = midiParam->load() > 0.5f;
+     for (int i = 0; i < MAX_RESONATORS; ++i)
+         allocEnabled[i] = refs[sel].res[i].enabled->load() > 0.5f;
+     handleMidiMessages(midiMessages);
      for (int i = 0; i < MAX_RESONATORS; ++i)
          midiDisplayNote[i].store(midiEnabled ? heldNote[i] : -1);
 
@@ -1025,9 +1337,9 @@ index e9541ee..0598110 100644
 
 -        const float* in[2] = { engineIn.getReadPointer(0), nIn > 1 ? engineIn.getReadPointer(1) : nullptr };
 -        renderEngine(e, in, numSamples, nIn, nOut);
-+    const float masterGain = juce::Decibels::decibelsToGain(parameters.getRawParameterValue("gain")->load());
-+    const float dryWet = parameters.getRawParameterValue("drywet")->load() / 100.0f;
-+    const bool  wetOnly = parameters.getRawParameterValue("wet_only")->load() > 0.5f;
++    const float masterGain = juce::Decibels::decibelsToGain(gainParam->load());
++    const float dryWet = dryWetParam->load() / 100.0f;
++    const bool  wetOnly = wetOnlyParam->load() > 0.5f;
 
 -        // Output fade before switch-off (30 ms below -70 dB, or 300 ms safety fade)
 -        if (engineOutFade[e].isSmoothing() || engineOutFade[e].getTargetValue() < 1.0f)
@@ -1113,14 +1425,14 @@ index e9541ee..0598110 100644
 +        if (engineActive[e] && e != sel)
 +            updateTail(e, peaks[e], numSamples);
 +}
-+
+
+-    float* out[2] = { buffer.getWritePointer(0), nOut > 1 ? buffer.getWritePointer(1) : nullptr };
+-    for (int ch = 0; ch < nOut; ++ch)
 +void ResonateAudioProcessor::updateTail(int e, float peak, int numSamples)
 +{
 +    silentSamples[e] = (peak < SILENCE_THRESHOLD) ? silentSamples[e] + numSamples : 0;
 +    ringOutSamples[e] += numSamples;
-
--    float* out[2] = { buffer.getWritePointer(0), nOut > 1 ? buffer.getWritePointer(1) : nullptr };
--    for (int ch = 0; ch < nOut; ++ch)
++
 +    // Start a fade-out (never a hard cut) when the tail has been below
 +    // -70 dB for 100 ms (short fade), or is still ringing after 10 s
 +    // (longer safety fade). Ramp length is set when the fade starts.
@@ -1223,7 +1535,7 @@ index e9541ee..0598110 100644
  {
      switch (e)
      {
-@@ -763,8 +764,6 @@ void ResonateAudioProcessor::resetEngine(int e, bool clearOutput)
+@@ -763,8 +796,6 @@ void ResonateAudioProcessor::resetEngine(int e, bool clearOutput)
              crisp.reset();
              break;
      }
@@ -1233,10 +1545,99 @@ index e9541ee..0598110 100644
 
  //==============================================================================
 diff --git a/effects/resonate/src/PluginProcessor.h b/effects/resonate/src/PluginProcessor.h
-index ce9e62c..1831521 100644
+index ce9e62c..275ce99 100644
 --- a/effects/resonate/src/PluginProcessor.h
 +++ b/effects/resonate/src/PluginProcessor.h
-@@ -205,7 +205,8 @@ private:
+@@ -23,6 +23,8 @@
+
+ #include <JuceHeader.h>
+ #include <atomic>
++#include <optional>
++#include <tuple>
+ #include "ResonatorCore.h"
+ #include "ResonatorCoreDark.h"
+ #include "NativeEngine.h"
+@@ -104,7 +106,7 @@ public:
+     int getSelectedEngine() const
+     {
+         return juce::jlimit(0, NUM_ENGINES - 1,
+-            static_cast<int>(parameters.getRawParameterValue("engine")->load() + 0.5f));
++            static_cast<int>(engineParam->load() + 0.5f));
+     }
+
+ private:
+@@ -134,6 +136,11 @@ private:
+         std::atomic<float>* chorus = nullptr;  std::atomic<float>* lfoRate = nullptr;
+         std::atomic<float>* lfoDepth = nullptr;
+     };
++    std::atomic<float>* engineParam = nullptr;
++    std::atomic<float>* midiParam = nullptr;
++    std::atomic<float>* gainParam = nullptr;
++    std::atomic<float>* dryWetParam = nullptr;
++    std::atomic<float>* wetOnlyParam = nullptr;
+     EngineRefs refs[NUM_ENGINES];
+     void cacheRefs();
+
+@@ -143,16 +150,29 @@ private:
+         double note = 48, decay = 75, color = 45;
+         bool   constMode = false, perRes = false, filterOn = false;
+         double filterFreq = 1000; int filterType = 0; int mode = 0; float width = 1.0f;
+-        struct R { bool enabled = false; int pitch = 0; double fine = 0, gain = 0, decay = 50, color = 50; bool cnst = false; double pan = 0; } res[MAX_RESONATORS];
++        struct R { bool enabled = false; int pitch = 0; double fine = 0, gain = 0, decay = 50, color = 50; bool cnst = false; std::optional<double> pan; } res[MAX_RESONATORS];
+     };
+     Snapshot snapshot(int engine) const;
+     double midiNoteFor(int idx) const;
+
+     //==========================================================================
+     // Engines
++    struct PanGains
++    {
++        std::optional<double> position;
++        float left = 0.0f, right = 0.0f;
++        void update(int index, std::optional<double> pan);
++    };
++
+     template <class VoiceT, class StageT, class BiquadT>
+     struct ModelBank
+     {
++        // Effective pitch, decay, colour, constant mode and shape mode.
++        using Settings = std::tuple<double, double, double, bool, bool>;
++        std::optional<Settings> lastSettings[MAX_RESONATORS];
++        std::optional<double> lastGain[MAX_RESONATORS];
++        int filterType = -1;
++        double filterFreq = 0.0;
+         VoiceT  voice[MAX_RESONATORS];
+         float   resGain[MAX_RESONATORS] = {};
+         bool    resOn[MAX_RESONATORS] = {};
+@@ -160,7 +180,7 @@ private:
+         BiquadT filt[2];
+         bool    filterOn = false;
+         float   width = 1.0f;
+-        float   panL[MAX_RESONATORS] = {}, panR[MAX_RESONATORS] = {};
++        PanGains pan[MAX_RESONATORS];
+     };
+     ModelBank<ResModel::Voice, ResModel::InputStage, ResModel::InputBiquad>             modelled;
+     ModelBank<ResModelDark::Voice, ResModelDark::InputStage, ResModelDark::InputBiquad> dark;
+@@ -175,15 +195,15 @@ private:
+         NativeEngine::NativeSVF      filter;
+         bool  filterOn = false; int filterType = 0; int mode = 0;
+         float width = 1.0f;
+-        float panL[MAX_RESONATORS] = {}, panR[MAX_RESONATORS] = {};
++        PanGains pan[MAX_RESONATORS];
+     } native;
+     void updateNative(const Snapshot& s, double sr);
+     void renderNative(const float* const in[2], int n, int nIn, int nOut, float* outL, float* outR);
+
+     CrispEngine::Engine crisp;
+-    CrispEngine::Params crispParams(const Snapshot& s) const;
++    PanGains crispPan[MAX_RESONATORS];
++    CrispEngine::Params crispParams(const Snapshot& s);
+
+-    static void computePans(const Snapshot& s, float* panL, float* panR);
+
+     // ── Engine hand-over ─────────────────────────────────────────────────────
+     // Only the selected engine receives input. A previously selected engine
+@@ -205,7 +225,8 @@ private:
      static constexpr double SILENCE_FADE_SECONDS   = 0.03;   // fade before switch-off below -70 dB
      static constexpr float  SILENCE_THRESHOLD      = 3.1623e-4f;   // -70 dBFS
 
@@ -1246,3 +1647,99 @@ index ce9e62c..1831521 100644
      void renderEngine(int engine, const float* const in[2], int n, int nIn, int nOut);
 
      //==========================================================================
+diff --git a/effects/resonate/src/ResonatorCore.h b/effects/resonate/src/ResonatorCore.h
+index 19442a1..0b836bb 100644
+--- a/effects/resonate/src/ResonatorCore.h
++++ b/effects/resonate/src/ResonatorCore.h
+@@ -170,7 +170,9 @@ struct Voice
+     double sampleRate = 48000.0;
+
+     // coefficients
+-    double D = 100.0, g = 0.0, p1 = 0.0, p2 = 0.0, sign = 1.0;
++    double g = 0.0, p1 = 0.0, p2 = 0.0, sign = 1.0;
++    int delayInteger = 99;
++    double allpassA = 0.0;
+     // filter state
+     double a1 = 0, a2 = 0;            // averager history
+     double l1 = 0, l2 = 0;            // one-pole states
+@@ -208,7 +210,10 @@ struct Voice
+
+         const double delta = tuningDelta(note, color) * (sampleRate / kRefRate);
+         const double T = P + delta;                 // total loop delay at f0
+-        D = clampd(T - 1.0 - pdF, 0.5, double(kBufSize - 4));
++        const double D = clampd(T - 1.0 - pdF, 0.5, double(kBufSize - 4));
++        delayInteger = int(D - 0.5);
++        const double d = D - delayInteger;
++        allpassA = (1.0 - d) / (1.0 + d);
+     }
+
+     inline float process(float u)
+@@ -221,11 +226,8 @@ struct Voice
+         // no extra high-frequency loss per round trip (which would otherwise
+         // accumulate and darken sustained tones and tails).
+         const int m = kBufSize - 1;
+-        const int di = int(D - 0.5);
+-        const double d = D - di;                    // 0.5 .. 1.5
+-        const double a = (1.0 - d) / (1.0 + d);
+-        const double xi = buf[(w - di) & m];
+-        const double r = a * xi + apX1 - a * apY1;
++        const double xi = buf[(w - delayInteger) & m];
++        const double r = allpassA * xi + apX1 - allpassA * apY1;
+         apX1 = xi; apY1 = r;
+         w = (w + 1) & m;
+
+diff --git a/effects/resonate/src/ResonatorCoreDark.h b/effects/resonate/src/ResonatorCoreDark.h
+index 5daf9aa..9af00be 100644
+--- a/effects/resonate/src/ResonatorCoreDark.h
++++ b/effects/resonate/src/ResonatorCoreDark.h
+@@ -161,7 +161,9 @@ struct Voice
+     double sampleRate = 48000.0;
+
+     // coefficients
+-    double D = 100.0, g = 0.0, p1 = 0.0, p2 = 0.0, sign = 1.0;
++    double g = 0.0, p1 = 0.0, p2 = 0.0, sign = 1.0;
++    int delayInteger = 100;
++    double lagrange[4] = { 0.0, 1.0, 0.0, 0.0 };
+     // filter state
+     double a1 = 0, a2 = 0;            // averager history
+     double l1 = 0, l2 = 0;            // one-pole states
+@@ -198,7 +200,13 @@ struct Voice
+
+         const double delta = tuningDelta(note, color) * (sampleRate / kRefRate);
+         const double T = P + delta;                 // total loop delay at f0
+-        D = clampd(T - 1.0 - pdF, 1.0, double(kBufSize - 4));
++        const double D = clampd(T - 1.0 - pdF, 1.0, double(kBufSize - 4));
++        delayInteger = int(D);
++        const double f = D - delayInteger;
++        lagrange[0] = -f * (f - 1) * (f - 2) / 6.0;
++        lagrange[1] = (f + 1) * (f - 1) * (f - 2) / 2.0;
++        lagrange[2] = -(f + 1) * f * (f - 2) / 2.0;
++        lagrange[3] = (f + 1) * f * (f - 1) / 6.0;
+     }
+
+     inline float process(float u)
+@@ -207,19 +215,12 @@ struct Voice
+         buf[w] = float(win);
+
+         // 4-point Lagrange read at delay D (0 = current sample)
+-        const int di = int(D);
+-        const double f = D - di;               // 0..1
+         const int m = kBufSize - 1;
+-        const double xm1 = buf[(w - di + 1) & m];  // delay di-1
+-        const double x0  = buf[(w - di) & m];      // delay di
+-        const double x1  = buf[(w - di - 1) & m];  // delay di+1
+-        const double x2  = buf[(w - di - 2) & m];  // delay di+2
+-        // Lagrange, evaluating at offset f from x0 towards x1 (taps at -1,0,1,2)
+-        const double c0 = -f * (f - 1) * (f - 2) / 6.0;
+-        const double c1 = (f + 1) * (f - 1) * (f - 2) / 2.0;
+-        const double c2 = -(f + 1) * f * (f - 2) / 2.0;
+-        const double c3 = (f + 1) * f * (f - 1) / 6.0;
+-        const double r = c0 * xm1 + c1 * x0 + c2 * x1 + c3 * x2;
++        const double xm1 = buf[(w - delayInteger + 1) & m];  // delay di-1
++        const double x0  = buf[(w - delayInteger) & m];      // delay di
++        const double x1  = buf[(w - delayInteger - 1) & m];  // delay di+1
++        const double x2  = buf[(w - delayInteger - 2) & m];  // delay di+2
++        const double r = lagrange[0] * xm1 + lagrange[1] * x0 + lagrange[2] * x1 + lagrange[3] * x2;
+         w = (w + 1) & m;
+
+         // F: ((1+z^-1)/2)^2 then two one-poles (DC gain 1)
